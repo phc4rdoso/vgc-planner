@@ -428,6 +428,8 @@ export class Effects {
 
     const boost = ENTRY_BOOSTS[ability];
     if (boost && !mon.entryBoosted) { mon.entryBoosted = true; this.boostEntry(side, name, mon.ability, boost); }
+    // Special Order (Mega Tatsugiri, Pokémon Champions): +1 Sp. Atk on Mega Evolving and every time it comes in.
+    if (ability === 'specialorder') this.boostEntry(side, name, mon.ability, { spa: 1 });
 
     const foe = otherSide(side);
     const foes = aliveActive(this.st, foe).map((n) => this.st.mons[foe][n]!);

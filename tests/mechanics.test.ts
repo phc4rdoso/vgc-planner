@@ -1077,3 +1077,18 @@ test('an Orb does nothing to a Pokémon that can\'t get its condition, or alread
   assert.deepEqual(effects(r!.log, 'Kingambit'), [], 'Steel types can\'t be poisoned');
   assert.equal(r!.end.find((e) => e.name === 'Garchomp')?.condition, 'brn', 'already burned, so its Toxic Orb does nothing');
 });
+
+test('Special Order: Mega Tatsugiri gets +1 Sp. Atk when it Mega Evolves, and again each time it comes back in', () => {
+  const [r1, r2, r3] = play(
+    { me: [mon('Tatsugiri', 'Storm Drain', 'Tatsugirinite'), mon('Garchomp', 'Rough Skin'), mon('Pelipper', 'Drizzle')], opp: OPP,
+      leads: { me: ['Tatsugiri', 'Garchomp'], opp: OPP_LEADS }, backs: { me: ['Pelipper'] } },
+    [act('me', 'Tatsugiri', 'mega', 'Protect'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)],
+    [sw('me', 'Tatsugiri', 'Pelipper'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)],
+    [sw('me', 'Pelipper', 'Tatsugiri'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)],
+  );
+  assert.deepEqual(boostsFrom(r1!.log, 'Tatsugiri', 'Special Order'), { spa: 1 });
+  assert.equal(r1!.end.find((e) => e.name === 'Tatsugiri')?.species, 'Tatsugiri-Curly-Mega');
+  assert.equal(boostsFrom(r2!.log, 'Tatsugiri', 'Special Order'), null, 'nothing when it leaves');
+  assert.deepEqual(boostsFrom(r3!.log, 'Tatsugiri', 'Special Order'), { spa: 1 });
+  assert.deepEqual(r3!.end.find((e) => e.name === 'Tatsugiri')?.boosts, [{ stat: 'spa', delta: 1 }], 'switching out reset the first raise');
+});

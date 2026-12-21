@@ -369,5 +369,5 @@ export const chanceEffects = (id: string): { target: string[]; self: string[] } 
 /** Abilities that do something as their holder comes in, so the order of simultaneous entries can matter. */
 export const ENTRY_EFFECT_ABILITIES: ReadonlySet<string> = new Set([
   ...Object.keys(ENTRY_WEATHER), ...Object.keys(ENTRY_TERRAIN), ...Object.keys(ENTRY_BOOSTS),
-  'intimidate', 'download', 'hospitality', 'curiousmedicine', 'costar', 'screencleaner', 'trace', 'imposter',
+  'intimidate', 'download', 'specialorder', 'hospitality', 'curiousmedicine', 'costar', 'screencleaner', 'trace', 'imposter',
 ]);
