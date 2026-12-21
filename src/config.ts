@@ -12,7 +12,12 @@ export const config = {
     itemDir: 'items',
     extension: 'webp',
     /** Showdown species names that have a differently named sprite file. */
-    fileAliases: { Aegislash: 'Aegislash-Shield' } as Readonly<Record<string, string>>,
+    fileAliases: {
+      Aegislash: 'Aegislash-Shield',
+      // The calculator names the Curly form's Mega and Battle Bond Greninja differently from the sprite files.
+      'Tatsugiri-Curly-Mega': 'Tatsugiri-Mega',
+      'Greninja-Bond': 'Greninja',
+    } as Readonly<Record<string, string>>,
   },
   storage: {
     libraryKey: 'vgc-planner:library',

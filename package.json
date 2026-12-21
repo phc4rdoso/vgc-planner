@@ -23,10 +23,11 @@
     "db:migrate:local": "wrangler d1 migrations apply vgc-gameplans --local",
     "move-effects": "node scripts/fetch-move-effects.mjs",
     "avatars": "node scripts/fetch-portraits.mjs",
-    "deploy": "node scripts/check-sprites.mjs && npm run build && wrangler deploy"
+    "deploy": "node scripts/check-sprites.mjs && npm run build && wrangler deploy",
+    "build-calc": "node scripts/build-calc.mjs"
   },
   "dependencies": {
-    "@smogon/calc": "^0.12.0"
+    "@smogon/calc": "file:vendor/smogon-calc-91e207f.tgz"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261006.1",
