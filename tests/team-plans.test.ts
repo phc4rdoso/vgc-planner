@@ -71,7 +71,7 @@ Garchomp
 `);
   const issues = teamIssues(mons, dex).map((list) => list.map((i) => i.text));
   assert.deepEqual(issues[0], ['Unknown move: Flare Blits']);
-  assert.ok(issues[1]!.includes('3 Megas on the team; Reg M-C allows 2'));
+  assert.ok(!issues[1]!.some((t) => /Megas on the team/.test(t)), 'a team can have any number of Megas');
   assert.ok(issues[1]!.includes('Charizard-Mega-Y needs its Mega Stone'));
   assert.ok(issues[4]!.includes('No moves yet'));
   assert.ok(issues[4]!.some((t) => t.includes('on the team twice')));

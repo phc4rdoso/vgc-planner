@@ -2,7 +2,5 @@
 export const REGULATION = {
   id: 'MC',
   label: 'Reg M-C',
-  /** Team rule used for warnings (not enforced). */
-  maxMegas: 2,
   teamSize: 6,
 } as const;

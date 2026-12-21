@@ -85,8 +85,6 @@ export const isMega = (species: string | null | undefined): boolean => /-mega(-[
 export function teamWarnings(mons: readonly PokemonSet[]): string[] {
   const out: string[] = [];
   if (mons.length > REGULATION.teamSize) out.push(`This paste has ${mons.length} Pokémon; a team has at most ${REGULATION.teamSize}.`);
-  const megas = mons.filter((m) => isMega(m.species)).length;
-  if (megas > REGULATION.maxMegas) out.push(`${megas} megas found; ${REGULATION.label} allows at most ${REGULATION.maxMegas}.`);
   return out;
 }
 

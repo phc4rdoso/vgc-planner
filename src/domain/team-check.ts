@@ -1,9 +1,8 @@
 /**
  * Team checks that need the dex: swapping a Pokémon for another, and the problems shown on each team member's card
- * (unknown names, missing moves, a Mega without its stone, rule limits). They never block anything.
+ * (unknown names, missing moves, a Mega without its stone, a species twice). They never block anything.
  */
 import type { Dex } from './dex.ts';
-import { REGULATION } from './regulation.ts';
 import { baseSpecies, isMega } from './showdown.ts';
 import { toID } from './strings.ts';
 import type { PokemonSet } from './types.ts';
@@ -43,7 +42,6 @@ export interface MonIssue {
 
 /** Problems with each team member, by position. Unknown-name checks need the dex and are skipped without it. */
 export function teamIssues(mons: readonly PokemonSet[], dex: Dex | null): MonIssue[][] {
-  const megas = mons.filter((m) => isMega(m.species)).length;
   const speciesCount = new Map<string, number>();
   for (const m of mons) speciesCount.set(toID(m.species), (speciesCount.get(toID(m.species)) ?? 0) + 1);
   return mons.map((m) => {
@@ -57,7 +55,6 @@ export function teamIssues(mons: readonly PokemonSet[], dex: Dex | null): MonIss
     if (m.moves.length > 4) out.push({ field: 'moves', text: `${m.moves.length} moves; only 4 can be used` });
     if ((speciesCount.get(toID(m.species)) ?? 0) > 1) out.push({ field: 'species', text: `${m.species} is on the team twice; gameplans can't tell them apart` });
     if (isMega(m.species)) {
-      if (megas > REGULATION.maxMegas) out.push({ field: 'species', text: `${megas} Megas on the team; ${REGULATION.label} allows ${REGULATION.maxMegas}` });
       if (dex && m.item && dex.findItem(m.item) && stoneMismatch(dex, m.item, m.species)) out.push({ field: 'item', text: `${m.item} isn't ${baseSpecies(m.species)}'s Mega Stone` });
       else if (dex && (!m.item || !dex.findItem(m.item)?.megaStone)) out.push({ field: 'item', text: `${m.species} needs its Mega Stone` });
     }
