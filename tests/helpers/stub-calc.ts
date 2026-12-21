@@ -25,6 +25,11 @@ export const SPECIES: Record<string, StatTable> = {
   'Blaziken-Mega': { hp: 80, atk: 160, def: 80, spa: 130, spd: 80, spe: 100 },
   Tatsugiri: { hp: 68, atk: 50, def: 60, spa: 120, spd: 95, spe: 82 },
   'Tatsugiri-Curly-Mega': { hp: 68, atk: 65, def: 90, spa: 135, spd: 125, spe: 92 },
+  'Tatsugiri-Droopy': { hp: 68, atk: 50, def: 60, spa: 120, spd: 95, spe: 82 },
+  'Tatsugiri-Stretchy': { hp: 68, atk: 50, def: 60, spa: 120, spd: 95, spe: 82 },
+  Heatran: { hp: 91, atk: 90, def: 106, spa: 130, spd: 106, spe: 77 },
+  'Heatran-Mega': { hp: 91, atk: 120, def: 106, spa: 175, spd: 141, spe: 67 },
+  Dondozo: { hp: 150, atk: 100, def: 115, spa: 65, spd: 65, spe: 35 },
 };
 
 export const TYPES: Record<string, string[]> = {
@@ -33,7 +38,8 @@ export const TYPES: Record<string, string[]> = {
   Smeargle: ['Normal'], Sinistcha: ['Grass', 'Ghost'], Pelipper: ['Water', 'Flying'], Charizard: ['Fire', 'Flying'], 'Charizard-Mega-Y': ['Fire', 'Flying'],
   Tyranitar: ['Rock', 'Dark'], 'Tyranitar-Mega': ['Rock', 'Dark'],
   Blaziken: ['Fire', 'Fighting'], 'Blaziken-Mega': ['Fire', 'Fighting'],
-  Tatsugiri: ['Dragon', 'Water'], 'Tatsugiri-Curly-Mega': ['Dragon', 'Water'],
+  Tatsugiri: ['Dragon', 'Water'], 'Tatsugiri-Curly-Mega': ['Dragon', 'Water'], 'Tatsugiri-Droopy': ['Dragon', 'Water'], 'Tatsugiri-Stretchy': ['Dragon', 'Water'],
+  Dondozo: ['Water'], Heatran: ['Fire', 'Steel'], 'Heatran-Mega': ['Fire', 'Steel'],
 };
 
 /** A slice of the type chart (attacking type id -> defending type -> multiplier); anything else is neutral. */
@@ -46,13 +52,14 @@ const CHART: Record<string, Record<string, number>> = {
 const STONES: Record<string, Record<string, string>> = {
   aerodactylite: { Aerodactyl: 'Aerodactyl-Mega' }, garchompite: { Garchomp: 'Garchomp-Mega' },
   charizarditey: { Charizard: 'Charizard-Mega-Y' }, tyranitarite: { Tyranitar: 'Tyranitar-Mega' }, blazikenite: { Blaziken: 'Blaziken-Mega' },
-  tatsugirinite: { Tatsugiri: 'Tatsugiri-Curly-Mega' },
+  tatsugirinite: { Tatsugiri: 'Tatsugiri-Curly-Mega' }, heatranite: { Heatran: 'Heatran-Mega' },
 };
 /** What the calculator would give a species when no ability is passed. */
 export const DEFAULT_ABILITY: Record<string, string> = {
   Aerodactyl: 'Pressure', 'Aerodactyl-Mega': 'Tough Claws', Garchomp: 'Rough Skin', 'Garchomp-Mega': 'Sand Force',
   Charizard: 'Blaze', 'Charizard-Mega-Y': 'Drought', Tyranitar: 'Sand Stream', 'Tyranitar-Mega': 'Sand Stream', Blaziken: 'Blaze', 'Blaziken-Mega': 'Speed Boost',
-  Tatsugiri: 'Commander', 'Tatsugiri-Curly-Mega': 'Special Order',
+  Tatsugiri: 'Commander', 'Tatsugiri-Curly-Mega': 'Special Order', 'Tatsugiri-Droopy': 'Commander', 'Tatsugiri-Stretchy': 'Commander', Dondozo: 'Unaware',
+  Heatran: 'Flash Fire', 'Heatran-Mega': 'Water Compaction',
 };
 
 interface MoveData { name: string; bp: number; category: string; target: string; priority: number; type: string; contact?: boolean; sound?: boolean; recoil?: [number, number]; drain?: [number, number]; multihit?: boolean }
@@ -81,6 +88,7 @@ export const MOVES: Record<string, MoveData> = {
   willowisp: mv('Will-O-Wisp', 0, 'Status', 'normal', 0, 'Fire'),
   toxicthread: mv('Toxic Thread', 0, 'Status', 'normal', 0, 'Poison'),
   saltcure: mv('Salt Cure', 40, 'Physical', 'normal', 0, 'Rock'),
+  orderup: mv('Order Up', 80, 'Physical', 'normal', 0, 'Dragon'),
   thunderwave: mv('Thunder Wave', 0, 'Status', 'normal', 0, 'Electric'),
   spore: mv('Spore', 0, 'Status', 'normal', 0, 'Grass'),
   toxic: mv('Toxic', 0, 'Status', 'normal', 0, 'Poison'),
@@ -220,6 +228,7 @@ export function makeStubCalc(options: { champions?: boolean } = {}): { lib: Calc
       const att = attacker as StubPokemon; const def = defender as StubPokemon; const f = field as unknown as FieldOptions;
       calls.push({ attacker: att.name, defender: def.name, move: move.name ?? '', field: f, attackerBoostAtk: att.boosts.atk, defenderHP: def.originalCurHP, attackerStatus: att.status, attackerAbility: att.ability ?? '', bp: (move as Move).bp, crit: (move as Move).isCrit, hits: (move as Move).hits });
       if (move.name === 'Earthquake' && def.name === 'Aerodactyl') return { damage: 0 };
+      if (move.type === 'Fire' && def.ability === 'Flash Fire') return { damage: 0 };
       const bp = (move as Move).bp;
       let base = Math.floor((bp * att.stats.atk * mult(att.boosts.atk)) / def.stats.def / 3);
       if (att.status === 'brn' && move.category === 'Physical') base = Math.floor(base / 2);

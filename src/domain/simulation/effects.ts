@@ -131,6 +131,9 @@ export class Effects {
 
   /** Queues a forced switch (carried out after the current action, into the Pokémon picked on its action). */
   forceOut(side: Side, name: string, reason: string): void {
+    // Commander: neither the Dondozo nor the Tatsugiri inside it can be made to leave.
+    const mon = this.st.mons[side][name];
+    if (mon?.commanded || mon?.commanding) return;
     if (!this.onField(side, name) || !this.st.party[side].some((n) => !this.st.active[side].includes(n) && !this.st.mons[side][n]?.fainted)) return;
     if (this.st.turn.forced.some((f) => f.side === side && f.name === name)) return;
     this.st.turn.forced.push({ side, name, reason });
@@ -459,6 +462,35 @@ export class Effects {
     }
     this.seed(side, name);
     this.boosterEnergy(side, name);
+    this.commander(side);
+  }
+
+  /**
+   * Commander: a Tatsugiri with the ability goes inside an ally Dondozo as soon as both are on the field (whichever
+   * came in last), and that Dondozo gets +2 in every stat (lowered instead with Contrary). A Dondozo takes only one
+   * Tatsugiri per stay on the field, even after it faints. A Mega Tatsugiri has Special Order, not Commander.
+   */
+  commander(side: Side): void {
+    const here = aliveActive(this.st, side).map((n) => ({ name: n, mon: this.st.mons[side][n]! }));
+    const tatsugiri = here.find((x) => toID(x.mon.ability) === 'commander' && /^tatsugiri/i.test(x.mon.species) && !x.mon.commanding);
+    const dondozo = here.find((x) => toID(x.mon.species) === 'dondozo' && !x.mon.commanded);
+    if (!tatsugiri || !dondozo) return;
+    tatsugiri.mon.commanding = dondozo.name;
+    dondozo.mon.commanded = tatsugiri.name;
+    this.log.push({ type: 'effect', side, mon: tatsugiri.name, source: tatsugiri.mon.ability, text: `goes inside ${dondozo.name}` });
+    this.boostEntry(side, dondozo.name, `${tatsugiri.name}'s ${tatsugiri.mon.ability}`, { atk: 2, def: 2, spa: 2, spd: 2, spe: 2 });
+  }
+
+  /** A Tatsugiri comes back out of its Dondozo once that Dondozo has fainted (or left the field). */
+  releaseCommanders(): void {
+    for (const side of ['me', 'opp'] as const) {
+      for (const name of aliveActive(this.st, side)) {
+        const mon = this.st.mons[side][name]!;
+        if (!mon.commanding || onFieldKey(this.st, monKey(side, mon.commanding))) continue;
+        this.log.push({ type: 'effect', side, mon: name, source: mon.ability, text: `comes out of ${mon.commanding}` });
+        mon.commanding = null;
+      }
+    }
   }
 
   /** Booster Energy switches Protosynthesis / Quark Drive on when the sun or Electric Terrain doesn't (used up). */

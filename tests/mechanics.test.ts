@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { newNode, newPlan, newTeam, sheetOf } from '../src/domain/model.ts';
 import { createEngine } from '../src/domain/simulation/engine.ts';
 import { mayBeForcedOut } from '../src/domain/simulation/turn.ts';
+import { nextActions } from '../src/domain/simulation/state.ts';
 import type { EndMon, HitResult, LogEntry, TurnResult } from '../src/domain/simulation/log.ts';
 import { simulatePlan } from '../src/domain/simulation/plan.ts';
 import type { ActionKind, ActionOutcome, FlowNode, Side, TurnAction } from '../src/domain/types.ts';
@@ -1091,4 +1092,93 @@ test('Special Order: Mega Tatsugiri gets +1 Sp. Atk when it Mega Evolves, and ag
   assert.equal(boostsFrom(r2!.log, 'Tatsugiri', 'Special Order'), null, 'nothing when it leaves');
   assert.deepEqual(boostsFrom(r3!.log, 'Tatsugiri', 'Special Order'), { spa: 1 });
   assert.deepEqual(r3!.end.find((e) => e.name === 'Tatsugiri')?.boosts, [{ stat: 'spa', delta: 1 }], 'switching out reset the first raise');
+});
+
+// Commander (Tatsugiri + Dondozo) as in Pokémon Champions, and Order Up.
+const DONDOZO = mon('Dondozo', 'Unaware');
+const commanderBattle = (tatsugiri = 'Tatsugiri', opp = OPP): Battle => ({
+  me: [mon(tatsugiri, 'Commander'), DONDOZO, mon('Garchomp', 'Rough Skin')], opp,
+  leads: { me: [tatsugiri, 'Dondozo'], opp: OPP_LEADS }, backs: { me: ['Garchomp'] },
+});
+
+test('Commander: Tatsugiri goes inside Dondozo at the start, Dondozo gets +2 in every stat, Tatsugiri needs no action', () => {
+  const [r1] = play(commanderBattle('Tatsugiri', [mon('Incineroar', 'Intimidate'), mon('Kingambit', 'Defiant')]),
+    [act('me', 'Dondozo', 'move', 'Protect'), ...idle('opp', ...OPP_LEADS)]);
+  assert.deepEqual(effects(r1!.entry, 'Tatsugiri'), ['Commander: goes inside Dondozo']);
+  assert.deepEqual(boostsFrom(r1!.entry, 'Dondozo', "Tatsugiri's Commander"), { atk: 2, def: 2, spa: 2, spd: 2, spe: 2 });
+  assert.deepEqual(boostsFrom(r1!.entry, 'Tatsugiri', "Incineroar's Intimidate"), { atk: -1 }, 'Intimidate still reaches it');
+  assert.ok(r1!.end.find((e) => e.name === 'Tatsugiri')?.effects?.includes('Inside Dondozo'));
+  assert.deepEqual(nextActions(r1!.state).filter((a) => a.side === 'me').map((a) => a.mon), ['Dondozo'], 'no action for the Tatsugiri inside');
+});
+
+test('Commander (Champions): moves aimed at Tatsugiri go to Dondozo, and a spread move hits Dondozo as a single target', () => {
+  const [r1] = play(commanderBattle(),
+    [act('me', 'Dondozo', 'move', 'Swords Dance'), act('opp', 'Incineroar', 'move', 'Close Combat', 'Tatsugiri'), act('opp', 'Kingambit', 'move', 'Rock Slide')]);
+  assert.deepEqual(hitOn(r1!.log, 'Incineroar', 'Close Combat').map((h) => h.mon), ['Dondozo']);
+  assert.deepEqual(hitOn(r1!.log, 'Kingambit', 'Rock Slide').map((h) => h.mon), ['Dondozo']);
+  const slide = lastCalls.find((c) => c.move === 'Rock Slide');
+  assert.equal(slide?.field.gameType, 'Singles', 'no spread cut');
+  const ownSide = lastCalls.find((c) => c.defender === 'Tatsugiri');
+  assert.equal(ownSide, undefined, 'Tatsugiri is never hit');
+});
+
+test('Commander: Dondozo can\'t switch out or be forced out, and an old action for Tatsugiri is skipped', () => {
+  const [r1] = play(commanderBattle(),
+    [sw('me', 'Dondozo', 'Garchomp'), act('me', 'Tatsugiri', 'move', 'Draco Meteor', 'Incineroar'), act('opp', 'Incineroar', 'move', 'Roar', 'Dondozo'), ...idle('opp', 'Kingambit')]);
+  const skips = r1!.log.flatMap((l) => (l.type === 'skip' ? [`${l.mon}: ${l.why}`] : []));
+  assert.ok(skips.includes("Dondozo: can't switch out (trapped by Commander)"), JSON.stringify(skips));
+  assert.ok(skips.includes('Tatsugiri: is inside Dondozo (Commander)'), JSON.stringify(skips));
+  assert.ok(r1!.log.some((l) => l.type === 'other' && l.mon === 'Incineroar' && l.note === "doesn't move Dondozo (Commander)"));
+  assert.deepEqual(r1!.state.active.me, ['Tatsugiri', 'Dondozo']);
+});
+
+test('Order Up raises Dondozo\'s Attack, Defense or Speed by the form of the Tatsugiri inside it', () => {
+  for (const [form, stat] of [['Tatsugiri', 'atk'], ['Tatsugiri-Droopy', 'def'], ['Tatsugiri-Stretchy', 'spe']] as const) {
+    const [r1] = play(commanderBattle(form), [act('me', 'Dondozo', 'move', 'Order Up', 'Incineroar'), ...idle('opp', ...OPP_LEADS)]);
+    assert.deepEqual(boostsFrom(r1!.log, 'Dondozo', `Order Up (${form})`), { [stat]: 1 }, form);
+  }
+});
+
+test('Order Up is a plain attack without a Tatsugiri inside, and gives nothing when it is blocked', () => {
+  const [plain] = play(
+    { me: [DONDOZO, mon('Garchomp', 'Rough Skin')], opp: OPP, leads: { me: ['Dondozo', 'Garchomp'], opp: OPP_LEADS } },
+    [act('me', 'Dondozo', 'move', 'Order Up', 'Incineroar'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)],
+  );
+  assert.equal(hitOn(plain!.log, 'Dondozo', 'Order Up').length, 1);
+  assert.ok(!plain!.log.some((l) => l.type === 'boost' && l.mon === 'Dondozo'), 'no stat raise');
+
+  const [blocked] = play(commanderBattle(), [act('me', 'Dondozo', 'move', 'Order Up', 'Incineroar'), act('opp', 'Incineroar', 'move', 'Protect'), ...idle('opp', 'Kingambit')]);
+  assert.equal(boostsFrom(blocked!.log, 'Dondozo', 'Order Up (Tatsugiri)'), null);
+});
+
+test('Commander: when Dondozo faints, Tatsugiri comes back out and acts again from the next turn', () => {
+  const ko: TurnAction = { ...act('opp', 'Incineroar', 'move', 'Close Combat', 'Dondozo'), outcome: { targets: { Dondozo: { hp: 0 } } } };
+  const [r1] = play(commanderBattle(), [act('me', 'Dondozo', 'move', 'Swords Dance'), ko, ...idle('opp', 'Kingambit')]);
+  assert.ok(effects(r1!.log, 'Tatsugiri').includes('Commander: comes out of Dondozo'), JSON.stringify(r1!.log));
+  assert.ok(!r1!.end.find((e) => e.name === 'Tatsugiri')?.effects?.includes('Inside Dondozo'));
+  assert.ok(nextActions(r1!.state).some((a) => a.side === 'me' && a.mon === 'Tatsugiri'), 'Tatsugiri needs an action again');
+});
+
+test('Flash Fire: a lit Fire boost lasts through Mega Evolution (Mega Heatran has Water Compaction) and ends on switching out', () => {
+  const heatran = { me: [mon('Heatran', 'Flash Fire', 'Heatranite'), mon('Garchomp', 'Rough Skin'), mon('Pelipper', 'Drizzle')], opp: OPP,
+    leads: { me: ['Heatran', 'Garchomp'], opp: OPP_LEADS }, backs: { me: ['Pelipper'] } };
+  const fireBoost = (): boolean | undefined => lastCalls.find((c) => c.attacker === 'Heatran-Mega' || c.attacker === 'Heatran')?.field.attackerSide.isFireBoost;
+  play(heatran, [act('me', 'Heatran', 'move', 'Fire Spin', 'Kingambit'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)]);
+  assert.equal(fireBoost(), false, 'not lit yet');
+
+  const [r1, r2] = play(heatran,
+    [...idle('me', 'Heatran', 'Garchomp'), act('opp', 'Incineroar', 'move', 'Flare Blitz', 'Heatran'), ...idle('opp', 'Kingambit')],
+    [act('me', 'Heatran', 'mega', 'Fire Spin', 'Kingambit'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)]);
+  assert.ok(effects(r1!.log, 'Heatran').includes('Flash Fire: powers up its Fire moves'), JSON.stringify(r1!.log));
+  assert.equal(r2!.end.find((e) => e.name === 'Heatran')?.species, 'Heatran-Mega');
+  assert.equal(lastCalls.find((c) => c.move === 'Fire Spin')?.attackerAbility, 'Water Compaction');
+  assert.equal(fireBoost(), true, 'still boosted after Mega Evolving');
+  assert.ok(r2!.end.find((e) => e.name === 'Heatran')?.effects?.includes('Flash Fire'));
+
+  play(heatran,
+    [...idle('me', 'Heatran', 'Garchomp'), act('opp', 'Incineroar', 'move', 'Flare Blitz', 'Heatran'), ...idle('opp', 'Kingambit')],
+    [sw('me', 'Heatran', 'Pelipper'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)],
+    [sw('me', 'Pelipper', 'Heatran'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)],
+    [act('me', 'Heatran', 'move', 'Fire Spin', 'Kingambit'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)]);
+  assert.equal(fireBoost(), false, 'switching out ends it');
 });

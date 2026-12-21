@@ -8,7 +8,7 @@ import { Effects, share } from './effects.ts';
 import type { CalcEngine, HitCalc, MoveInfo } from './engine.ts';
 import type { DebuffTarget, EndMon, HitResult, LogEntry, SpeedTie, StatusTarget, TurnResult } from './log.ts';
 import type { BattleState, FieldState, MonState } from './state.ts';
-import { aliveActive, bench, effSpeed, entryOrder, heldItem, monKey, newScratch, noHazards, onFieldKey, otherSide, outcomeOf, refreshStats, statsOf, zeroBoosts } from './state.ts';
+import { aliveActive, bench, effSpeed, entryOrder, heldItem, inPlay, monKey, newScratch, noHazards, onFieldKey, otherSide, outcomeOf, refreshStats, statsOf, zeroBoosts } from './state.ts';
 import type { BoostChange, StatusId } from './tables.ts';
 import {
   ABILITY_SETTERS, ANCHOR_ABILITIES, BIND_TURNS, BINDING_MOVES, CLEARS_STATS, TRAPPING_MOVES, EJECT_ITEMS, EXIT_ABILITIES, PHAZING_MOVES, FIXED_ABILITIES, GRAVITY_BANNED, HAZARD_ATTACKS, HAZARD_MOVES, HEAL_MOVES,
@@ -179,11 +179,13 @@ class TurnRunner {
       if (!this.st.party[a.side].includes(a.mon)) { missing.push(`${a.mon} wasn't brought to this battle (pick it as a lead or back)`); continue; }
       // A charged two-turn move is released, or a recharge spent, whatever is picked.
       if (lockedAction(this.st.mons[a.side][a.mon]!) && this.st.active[a.side].includes(a.mon)) continue;
+      // A Tatsugiri inside a Dondozo (Commander) doesn't act, whatever is picked.
+      if (this.st.mons[a.side][a.mon]!.commanding && this.st.active[a.side].includes(a.mon)) continue;
       if (a.kind === 'switch') { if (!a.target) missing.push(`${a.mon}: choose who to switch to`); }
       else if (!a.move && !a.outcome?.unknown) missing.push(`${a.mon}: choose a move`);
     }
     for (const side of SIDES) {
-      for (const name of aliveActive(this.st, side)) {
+      for (const name of inPlay(this.st, side)) {
         if (!actions.some((a) => a.side === side && a.mon === name)) missing.push(`${name} needs an action`);
       }
     }
@@ -283,7 +285,7 @@ class TurnRunner {
   private priorityBlock(attSide: Side, t: Target): string | null {
     if (this.priority <= 0 || t.side === attSide) return null;
     if (this.st.turn.quick[t.side]) return 'Quick Guard';
-    const blocker = aliveActive(this.st, t.side).map((n) => this.st.mons[t.side][n]!).find((m) => PRIORITY_BLOCKERS.includes(toID(m.ability)));
+    const blocker = inPlay(this.st, t.side).map((n) => this.st.mons[t.side][n]!).find((m) => PRIORITY_BLOCKERS.includes(toID(m.ability)));
     if (blocker) return `${blocker.name}'s ${blocker.ability}`;
     if (this.st.field.terrain === 'Psychic' && this.fx.grounded(this.st.mons[t.side][t.name]!)) return 'Psychic Terrain';
     return null;
@@ -336,7 +338,7 @@ class TurnRunner {
   private megaEvolve(actions: readonly TurnAction[]): void {
     const trick = this.st.field.trick > 0 ? -1 : 1;
     const megas = actions.filter((a) => a.kind === 'mega' && !this.replaced.has(a)).map((a) => ({ a, mon: this.mon(a.side, a.mon) }))
-      .filter(({ a, mon }) => !mon.fainted && !mon.mega && this.st.active[a.side].includes(a.mon))
+      .filter(({ a, mon }) => !mon.fainted && !mon.mega && !mon.commanding && this.st.active[a.side].includes(a.mon))
       .sort((x, y) => trick * (effSpeed(this.st, y.a.side, y.mon) - effSpeed(this.st, x.a.side, x.mon)));
     for (const { a, mon } of megas) {
       if (!mon.megaForm) throw new Incomplete(`${a.mon} can't Mega Evolve (it isn't holding its Mega Stone)`);
@@ -354,9 +356,11 @@ class TurnRunner {
 
   /**
    * Switches forced by Eject Button, Eject Pack, Red Card or Emergency Exit, carried out after the action that caused
-   * them, into the Pokémon picked on the forced Pokémon's own action ("If forced out, switch to").
+   * them, into the Pokémon picked on the forced Pokémon's own action ("If forced out, switch to"). First, a Tatsugiri
+   * whose Dondozo fainted comes back out (Commander).
    */
   private forcedSwitches(): void {
+    this.fx.releaseCommanders();
     for (const f of this.st.turn.forced.splice(0)) {
       const mon = this.st.mons[f.side][f.name];
       if (!mon || mon.fainted || !this.st.active[f.side].includes(f.name)) continue;
@@ -385,6 +389,8 @@ class TurnRunner {
     }
     // e.g. it was pivoted out earlier this turn, or the action was planned for a Pokémon on the bench.
     if (!this.st.active[side].includes(a.mon)) { this.log.push({ type: 'skip', side, mon: a.mon, why: "isn't on the field" }); return; }
+    // Commander: a Tatsugiri inside a Dondozo gives commands instead (one that went in this turn loses its action).
+    if (actor.commanding) { this.log.push({ type: 'skip', side, mon: a.mon, why: `is inside ${actor.commanding} (Commander)` }); return; }
     if (!instructed) this.acted.push({ side, slot: this.st.active[side].indexOf(a.mon) });
     // Every move action counts (even one lost to sleep or a flinch), as in the games: Fake Out needs the first.
     if (!instructed && a.kind !== 'switch') actor.moveActions++;
@@ -422,7 +428,7 @@ class TurnRunner {
     if (id === 'wideguard') { this.st.turn.wide[side] = true; this.log.push({ type: 'protect', side, mon: a.mon, move: info.name, text: 'guards its side from spread moves' }); return; }
     if (id === 'quickguard') { this.st.turn.quick[side] = true; this.log.push({ type: 'protect', side, mon: a.mon, move: info.name, text: 'guards its side from priority moves' }); return; }
     if (id === 'helpinghand') {
-      const ally = aliveActive(this.st, side).find((n) => n !== a.mon);
+      const ally = inPlay(this.st, side).find((n) => n !== a.mon);
       if (ally) this.st.turn.helped[monKey(side, ally)] = true;
       this.log.push({ type: 'protect', side, mon: a.mon, move: info.name, text: ally ? `boosts ${ally}` : 'fails (no ally)' });
       return;
@@ -677,9 +683,11 @@ class TurnRunner {
   /**
    * What keeps this Pokémon from switching out by choice (pivot moves and forced switches still work): a binding
    * move, a trapping move or No Retreat while their user stays in, or a foe's Shadow Tag. Ghost types and Shed Shell
-   * escape every trap. Null when it can switch.
+   * escape every trap, but not Commander. Null when it can switch.
    */
   private trapReason(side: Side, name: string, mon: MonState): string | null {
+    // Commander holds both in place, Shed Shell or not (Dondozo stays even after the Tatsugiri inside it faints).
+    if (mon.commanded || mon.commanding) return 'Commander';
     if (this.engine.typesOf(mon.species).includes('Ghost') || toID(heldItem(this.st, mon)) === 'shedshell') return null;
     const b = mon.bound;
     if (b && onFieldKey(this.st, b.by) && (b.left > 0 || this.st.turn.stillBound[monKey(side, name)])) return b.move;
@@ -744,6 +752,7 @@ class TurnRunner {
       return;
     }
     if (ANCHOR_ABILITIES.has(ability)) { note(`doesn't move ${name} (${target.ability})`); return; }
+    if (target.commanded) { note(`doesn't move ${name} (Commander)`); return; }
     if (!bench(this.st, foe).length) { note(`fails (${name} has no one to switch to)`); return; }
     note(`forces ${name} out`);
     this.fx.forceOut(foe, name, info.name);
@@ -786,7 +795,7 @@ class TurnRunner {
     if (DEBUFF_MOVES[id]) {
       const spread = isSpread(info, a);
       let names: string[] = [];
-      if (spread) names = aliveActive(this.st, foe);
+      if (spread) names = inPlay(this.st, foe);
       else if (this.st.mons[foe][a.target]) { const name = this.foeInSlot(foe, a.target); names = name ? [this.redirected(actor, foe, info, name)] : []; }
       else if (!a.target) throw new Incomplete(`${a.mon}: pick a target for ${info.name}`);
       const targets: DebuffTarget[] = [];
@@ -951,7 +960,7 @@ class TurnRunner {
       return note('puts up a Substitute (25% of its HP)');
     }
     if (id === 'haze') {
-      for (const s2 of SIDES) for (const n of aliveActive(this.st, s2)) this.fx.clearBoosts(s2, n);
+      for (const s2 of SIDES) for (const n of inPlay(this.st, s2)) this.fx.clearBoosts(s2, n);
       return note('resets every stat change');
     }
     const hazard = HAZARD_MOVES[id];
@@ -993,7 +1002,7 @@ class TurnRunner {
     if (id === 'imprison') { actor.imprison = true; return note("the opponents can't use the moves it knows"); }
     if (id === 'allyswitch') {
       const row = this.st.active[side];
-      if (row.length < 2 || !aliveActive(this.st, side).some((n) => n !== a.mon)) return note('fails (no partner)', true);
+      if (row.length < 2 || !inPlay(this.st, side).some((n) => n !== a.mon)) return note('fails (no partner)', true);
       row.reverse();
       return note('swaps places with its partner');
     }
@@ -1001,7 +1010,7 @@ class TurnRunner {
     if (id in CONFUSE_MOVES) {
       const boost = CONFUSE_MOVES[id];
       const names = id === 'teeterdance'
-        ? SIDES.flatMap((s2) => aliveActive(this.st, s2).filter((n) => !(s2 === side && n === a.mon)).map((n) => ({ t: { side: s2, name: n }, target: this.st.mons[s2][n]! })))
+        ? SIDES.flatMap((s2) => inPlay(this.st, s2).filter((n) => !(s2 === side && n === a.mon)).map((n) => ({ t: { side: s2, name: n }, target: this.st.mons[s2][n]! })))
         : [this.statusTarget(side, a, actor, info)].filter((x): x is { t: Target; target: MonState } => x !== null);
       for (const { t } of names) {
         if (a.outcome?.targets?.[t.name]?.miss) { note(`misses ${t.name}`, true); continue; }
@@ -1146,17 +1155,17 @@ class TurnRunner {
     const foe = otherSide(side);
     const spread = info.target === 'allAdjacentFoes' || info.target === 'allAdjacent';
     if (spread || a.target === 'Both foes' || a.target === 'All') {
-      const out = aliveActive(this.st, foe).map((name) => ({ side: foe, name }));
+      const out = inPlay(this.st, foe).map((name) => ({ side: foe, name }));
       // Telepathy keeps a Pokémon out of its partner's spread moves.
       if (info.target === 'allAdjacent') {
-        aliveActive(this.st, side).filter((n) => n !== a.mon && toID(this.st.mons[side][n]!.ability) !== 'telepathy').forEach((name) => out.push({ side, name }));
+        inPlay(this.st, side).filter((n) => n !== a.mon && toID(this.st.mons[side][n]!.ability) !== 'telepathy').forEach((name) => out.push({ side, name }));
       }
       return out;
     }
     let t: Target | null = null;
     if (a.target === 'Self') t = { side, name: a.mon };
     else if (a.target === 'Ally') {
-      const ally = aliveActive(this.st, side).find((n) => n !== a.mon);
+      const ally = inPlay(this.st, side).find((n) => n !== a.mon);
       if (ally) t = { side, name: ally };
     } else if (a.target && this.st.mons[foe][a.target]) t = { side: foe, name: a.target };
     else if (a.target && this.st.mons[side][a.target]) t = { side, name: a.target };
@@ -1165,18 +1174,26 @@ class TurnRunner {
       const name = this.foeInSlot(foe, t.name);
       return name ? [{ side: foe, name: this.redirected(actor, foe, info, name) }] : [];
     }
+    // A partner inside a Dondozo (Commander) can't be reached.
+    if (this.st.mons[side][t.name]?.commanding) return [];
     return [t];
   }
 
   /**
    * Moves aim at a position: if the chosen foe has switched out (e.g. U-turn) the move hits whoever took its place,
-   * and if that Pokémon fainted it redirects to the other foe. Null when no foe is left.
+   * and if that Pokémon fainted it redirects to the other foe. A Tatsugiri inside a Dondozo passes it to the Dondozo.
+   * Null when no foe is left.
    */
   private foeInSlot(foe: Side, name: string): string | null {
     const slot = this.slots[foe].indexOf(name);
     const current = slot >= 0 ? this.st.active[foe][slot] : name;
-    if (current && this.st.active[foe].includes(current) && !this.st.mons[foe][current]?.fainted) return current;
-    return aliveActive(this.st, foe)[0] ?? null;
+    if (current && this.st.active[foe].includes(current) && !this.st.mons[foe][current]?.fainted) {
+      // Pokémon Champions: a move aimed at a Tatsugiri inside a Dondozo (Commander) goes to that Dondozo.
+      const inside = this.st.mons[foe][current]!.commanding;
+      if (!inside) return current;
+      if (onFieldKey(this.st, monKey(foe, inside))) return inside;
+    }
+    return inPlay(this.st, foe)[0] ?? null;
   }
 
   /**
@@ -1258,25 +1275,28 @@ class TurnRunner {
   /**
    * The field the calculator sees for one hit: weather, terrain, rooms, Gravity, screens, Tailwind, Helping Hand, the
    * partners' abilities (Friend Guard, Battery, Power Spot, Steely Spirit, Flower Gift), any Ruin ability in play, and
-   * a Charge from Electromorphosis / Wind Power.
+   * a Charge from Electromorphosis / Wind Power, and a lit Flash Fire.
    */
   private fieldOptions(attSide: Side, attName: string, defSide: Side, defName: string, gameType: 'Singles' | 'Doubles', helped: boolean): FieldOptions {
     const f = this.st.field;
-    const partners = (side: Side, name: string): string[] => aliveActive(this.st, side).filter((n) => n !== name).map((n) => toID(this.st.mons[side][n]!.ability));
+    const partners = (side: Side, name: string): string[] => inPlay(this.st, side).filter((n) => n !== name).map((n) => toID(this.st.mons[side][n]!.ability));
     const att = partners(attSide, attName);
     const def = partners(defSide, defName);
-    const inPlay = (ability: string): boolean => SIDES.some((side) => aliveActive(this.st, side).some((n) => toID(this.st.mons[side][n]!.ability) === ability));
+    const abilityInPlay = (ability: string): boolean => SIDES.some((side) => inPlay(this.st, side).some((n) => toID(this.st.mons[side][n]!.ability) === ability));
     const sun = f.weather === 'Sun';
     return {
       gameType,
       weather: f.weather ?? undefined,
       terrain: f.terrain ?? undefined,
       isGravity: f.gravity > 0, isMagicRoom: f.magicRoom > 0, isWonderRoom: f.wonderRoom > 0,
-      isSwordOfRuin: inPlay('swordofruin'), isBeadsOfRuin: inPlay('beadsofruin'), isTabletsOfRuin: inPlay('tabletsofruin'), isVesselOfRuin: inPlay('vesselofruin'),
+      isSwordOfRuin: abilityInPlay('swordofruin'), isBeadsOfRuin: abilityInPlay('beadsofruin'), isTabletsOfRuin: abilityInPlay('tabletsofruin'), isVesselOfRuin: abilityInPlay('vesselofruin'),
       attackerSide: {
         isHelpingHand: helped, isTailwind: f.tailwind[attSide] > 0,
         isBattery: att.includes('battery'), isPowerSpot: att.includes('powerspot'), isSteelySpirit: att.includes('steelyspirit'),
         isFlowerGift: sun && att.includes('flowergift'), isCharge: this.st.mons[attSide][attName]?.charge === true,
+        // Champions keeps a lit Flash Fire on the Pokémon, whatever its ability becomes (a Mega Heatran's Water Compaction).
+        // The Gen 9 rules ignore this and use the ability's own switch (see abilityOn).
+        isFireBoost: this.st.mons[attSide][attName]?.flashFire === true,
       },
       defenderSide: {
         isReflect: f.screens[defSide].reflect > 0, isLightScreen: f.screens[defSide].light > 0,
@@ -1289,7 +1309,7 @@ class TurnRunner {
   /** Abilities the calculator applies only when told they're on: Plus / Minus with a partner, Flash Fire once lit, Stakeout on a Pokémon that just came in. */
   private abilityOn(side: Side, name: string, actor: MonState, t: Target): boolean {
     const ability = toID(actor.ability);
-    if (ability === 'plus' || ability === 'minus') return aliveActive(this.st, side).some((n) => n !== name && ['plus', 'minus'].includes(toID(this.st.mons[side][n]!.ability)));
+    if (ability === 'plus' || ability === 'minus') return inPlay(this.st, side).some((n) => n !== name && ['plus', 'minus'].includes(toID(this.st.mons[side][n]!.ability)));
     if (ability === 'flashfire') return actor.flashFire;
     if (ability === 'stakeout') return this.st.turn.entered[monKey(t.side, t.name)] === true;
     return false;
@@ -1388,7 +1408,9 @@ class TurnRunner {
       const power = this.powerFor(side, a.mon, actor, info, id, t, target);
       if (power && power.shown !== info.bp) result.power = power.shown;
       const alliesFainted = this.faintedAllies(side, a.mon);
-      const { hit, hits } = this.attack(side, actor, target, info, id, this.fieldOptions(side, a.mon, t.side, t.name, gameType, helped), {
+      // Pokémon Champions: a spread move hits a Dondozo with a Tatsugiri inside as if it were its only target.
+      const targetGameType = target.commanded && t.side !== side ? 'Singles' : gameType;
+      const { hit, hits } = this.attack(side, actor, target, info, id, this.fieldOptions(side, a.mon, t.side, t.name, targetGameType, helped), {
         ...(power ? { basePower: power.send } : {}), ...(alliesFainted ? { alliesFainted } : {}), ...(this.abilityOn(side, a.mon, actor, t) ? { attackerOn: true } : {}),
         ...(told?.crit ? { crit: true } : {}), ...(a.outcome?.hits && info.multihit ? { hits: a.outcome.hits } : {}),
       });
@@ -1525,6 +1547,13 @@ class TurnRunner {
     if (RECHARGE_MOVES.has(id) && !actor.fainted) actor.recharging = info.name;
     const selfChange = alwaysSelf(id);
     if (selfChange && !actor.fainted) entry.self = this.fx.changes(side, a.mon, selfChange, { own: true });
+    // Order Up: only with a Tatsugiri inside (Commander), +1 Attack, Defense or Speed by that Tatsugiri's form.
+    // Without one it is a plain attack.
+    if (id === 'orderup' && actor.commanded && !actor.fainted) {
+      const form = toID(this.st.mons[side][actor.commanded]?.species ?? '');
+      const raise: BoostChange = form === 'tatsugiridroopy' ? { def: 1 } : form === 'tatsugiristretchy' ? { spe: 1 } : { atk: 1 };
+      this.boostLog(side, a.mon, `${info.name} (${actor.commanded})`, raise, { own: true });
+    }
     if (!this.fx.indirectImmune(actor)) {
       if (recoil > 0) this.fx.hurt(side, a.mon, recoil, 'recoil');
       if (lifeOrb && !sheerForce) this.fx.hurt(side, a.mon, share(statsOf(actor).hp, 1 / 10).amount, 'Life Orb', 1 / 10);
@@ -1696,6 +1725,8 @@ function volatileLabels(st: BattleState, m: MonState): string[] {
   if (m.flashFire) out.push('Flash Fire');
   if (m.boosted) out.push(`${m.ability}: ${m.boosted.toUpperCase()}`);
   if (m.transformedFrom) out.push(`Transformed`);
+  if (m.commanding) out.push(`Inside ${m.commanding}`);
+  if (m.commanded) out.push(`Commander: ${m.commanded}`);
   return out;
 }
 

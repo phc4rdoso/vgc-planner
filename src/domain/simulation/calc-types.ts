@@ -42,6 +42,8 @@ export interface SideOptions {
   isSteelySpirit?: boolean;
   isFlowerGift?: boolean;
   isCharge?: boolean;
+  /** Pokémon Champions: Flash Fire's Fire boost, kept by the Pokémon itself (so it lasts through Mega Evolution). */
+  isFireBoost?: boolean;
   isSwitching?: 'out' | 'in';
   isTailwind?: boolean;
   isReflect?: boolean;
