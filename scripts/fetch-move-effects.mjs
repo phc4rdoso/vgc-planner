@@ -40,7 +40,8 @@ const res = await fetch(SOURCE);
 if (!res.ok) throw new Error(`${SOURCE}: ${res.status}`);
 const showdown = await res.json();
 const gen = calc.Generations.get(0);
-const champions = new Set([...gen.moves].map((m) => calc.toID(m.name)));
+// The calculator's Champions data also lists a few fan-made Create-A-Pokémon moves (Paleo Wave...); leave them out.
+const champions = new Set([...gen.moves].map((m) => calc.toID(m.name)).filter((id) => showdown[id]?.isNonstandard !== 'CAP'));
 const table = {};
 for (const id of [...champions].sort()) {
   const move = showdown[id];

@@ -652,11 +652,11 @@ export class Effects {
       this.boostEntry(side, name, 'Octolock', { def: -1, spd: -1 }, { foe: true });
     });
 
-    // Salt Cure: 1/8 a turn, 1/4 for Water and Steel types.
+    // Salt Cure: Pokémon Champions halves it to 1/16 a turn, 1/8 for Water and Steel types (1/8 and 1/4 in Scarlet/Violet).
     step((a, max) => {
       if (!a.mon.saltCure || this.indirectImmune(a.mon)) return;
       const types = this.engine.typesOf(a.mon.species);
-      hurt(a, max, types.includes('Water') || types.includes('Steel') ? 1 / 4 : 1 / 8, 'Salt Cure');
+      hurt(a, max, types.includes('Water') || types.includes('Steel') ? 1 / 8 : 1 / 16, 'Salt Cure');
     });
 
     // Yawn: drowsy now, asleep at the end of the next turn.

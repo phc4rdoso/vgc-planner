@@ -18,6 +18,12 @@ export const SETUP_MOVES: Readonly<Record<string, BoostChange>> = {
   noretreat: { atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, growth: { atk: 1, spa: 1 },
 };
 
+/**
+ * Stat drops that come with a condition-inflicting status move. They land even when the condition doesn't (already
+ * poisoned, a Poison type). Pokémon Champions: Toxic Thread lowers Speed by 2 stages (1 in Scarlet/Violet).
+ */
+export const STATUS_MOVE_DROPS: Readonly<Record<string, BoostChange>> = { toxicthread: { spe: -2 } };
+
 /** Status moves that lower the target's stats. */
 export const DEBUFF_MOVES: Readonly<Record<string, BoostChange>> = {
   screech: { def: -2 }, faketears: { spd: -2 }, metalsound: { spd: -2 }, charm: { atk: -2 }, featherdance: { atk: -2 },

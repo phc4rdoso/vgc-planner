@@ -74,6 +74,8 @@ export const MOVES: Record<string, MoveData> = {
   quickguard: mv('Quick Guard', 0, 'Status', 'allySide', 3, 'Fighting'),
   psychicterrain: mv('Psychic Terrain', 0, 'Status', 'all', 0, 'Psychic'),
   willowisp: mv('Will-O-Wisp', 0, 'Status', 'normal', 0, 'Fire'),
+  toxicthread: mv('Toxic Thread', 0, 'Status', 'normal', 0, 'Poison'),
+  saltcure: mv('Salt Cure', 40, 'Physical', 'normal', 0, 'Rock'),
   thunderwave: mv('Thunder Wave', 0, 'Status', 'normal', 0, 'Electric'),
   spore: mv('Spore', 0, 'Status', 'normal', 0, 'Grass'),
   toxic: mv('Toxic', 0, 'Status', 'normal', 0, 'Poison'),

@@ -16,7 +16,7 @@ import {
   ABSORB_ABILITIES, alwaysConfuses, alwaysDrops, alwaysFlinches, alwaysSelf, alwaysStatus, CONFUSE_MOVES, FREEZE_MAX_TURNS, THAW_MOVES, BREAKS_PROTECT, CHARGE_MOVES, CONTACT_ABILITIES, CONTACT_ITEMS, CONTACT_PROTECT, 
   DEBUFF_MOVES, FIELD_MOVES, FIRST_TURN_ONLY, HITS_SEMI_INVULNERABLE, IGNORES_REDIRECT, ITEM_REMOVAL, ITEM_SWAP, NEEDS_TARGET_MOVE, PIVOT_MOVES,
   POWDER_MOVES, PRIORITY_BLOCKERS, PROTECT_FAMILY, PROTECT_MOVES, RECHARGE_MOVES, REDIRECT_MOVES, SETUP_MOVES,
-  STATUS_LABEL, STATUS_MOVES,
+  STATUS_LABEL, STATUS_MOVE_DROPS, STATUS_MOVES,
 } from './tables.ts';
 
 /**
@@ -1129,7 +1129,10 @@ class TurnRunner {
       else if (POWDER_MOVES.has(id) && this.fx.powderImmune(target)) out.blocked = 'immune to powder';
       else if (ABSORB_ABILITIES[ability]?.type === info.type) { out.blocked = target.ability; this.absorb(t.side, t.name, target, info); }
       else if (info.type === 'Electric' && types.includes('Ground')) out.blocked = 'Ground type';
-      else Object.assign(out, this.inflict(t.side, t.name, actor, target, status));
+      else {
+        Object.assign(out, this.inflict(t.side, t.name, actor, target, status));
+        if (STATUS_MOVE_DROPS[id] && out.blocked !== 'Substitute') this.boostLog(t.side, t.name, info.name, STATUS_MOVE_DROPS[id], { foe });
+      }
     }
   }
 

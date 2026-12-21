@@ -1015,3 +1015,31 @@ test('Mean Look goes through Protect; Jaw Lock traps both; Octolock lowers Def a
   const [tag] = play({ ...TRAP, me: [mon('Garchomp', 'Shadow Tag'), ...TRAP.me.slice(1)] }, oppOut());
   assert.equal(skipped(tag!.log, 'Incineroar'), "can't switch out (trapped by Garchomp's Shadow Tag)");
 });
+
+test('Champions: Salt Cure does 1/16 a turn, 1/8 to Water and Steel types', () => {
+  const [r] = play(
+    { me: [mon('Garchomp', 'Rough Skin'), mon('Smeargle', 'Own Tempo')], opp: [mon('Pelipper', 'Drizzle'), mon('Kingambit', 'Defiant')], leads: { me: ['Garchomp', 'Smeargle'], opp: ['Pelipper', 'Kingambit'] } },
+    [act('me', 'Garchomp', 'move', 'Salt Cure', 'Pelipper'), act('me', 'Smeargle', 'move', 'Salt Cure', 'Kingambit'), ...idle('opp', 'Pelipper', 'Kingambit')],
+  );
+  const pct = (who: string): number => residuals(r!.log, who).find((x) => x.text === 'Salt Cure')!.pct;
+  assert.ok(Math.abs(pct('Pelipper') + 100 / 8) < 1, `Water type: ${pct('Pelipper')}`);
+  assert.ok(Math.abs(pct('Kingambit') + 100 / 8) < 1, `Steel type: ${pct('Kingambit')}`);
+
+  const [n] = play(
+    { me: [mon('Garchomp', 'Rough Skin'), mon('Smeargle', 'Own Tempo')], opp: OPP, leads: { me: ['Garchomp', 'Smeargle'], opp: OPP_LEADS } },
+    [act('me', 'Garchomp', 'move', 'Salt Cure', 'Incineroar'), ...idle('me', 'Smeargle'), ...idle('opp', ...OPP_LEADS)],
+  );
+  const other = residuals(n!.log, 'Incineroar').find((x) => x.text === 'Salt Cure')!.pct;
+  assert.ok(Math.abs(other + 100 / 16) < 1, `other types: ${other}`);
+});
+
+test('Champions: Toxic Thread poisons and lowers Speed by 2, even on a Pokémon that can\'t be poisoned', () => {
+  const [r] = play(
+    { me: [mon('Garchomp', 'Rough Skin'), mon('Smeargle', 'Own Tempo')], opp: OPP, leads: { me: ['Garchomp', 'Smeargle'], opp: OPP_LEADS } },
+    [act('me', 'Garchomp', 'move', 'Toxic Thread', 'Incineroar'), act('me', 'Smeargle', 'move', 'Toxic Thread', 'Kingambit'), ...idle('opp', ...OPP_LEADS)],
+  );
+  assert.deepEqual(boostsFrom(r!.log, 'Incineroar', 'Toxic Thread'), { spe: -2 });
+  assert.equal(r!.end.find((e) => e.name === 'Incineroar')?.condition, 'psn');
+  assert.equal(boostsFrom(r!.log, 'Kingambit', 'Toxic Thread')?.spe, -2, 'Steel types still lose Speed (and Defiant answers it)');
+  assert.notEqual(r!.end.find((e) => e.name === 'Kingambit')?.condition, 'psn');
+});

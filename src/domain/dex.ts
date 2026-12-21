@@ -34,6 +34,8 @@ interface RawGen { species?: Table<RawSpecies>; moves?: Table<RawMove>; items?: 
 const iterable = <T>(t: Table<T> | undefined): T[] => {
   try { return t && typeof t[Symbol.iterator] === 'function' ? [...t] : []; } catch { return []; }
 };
+/** Fan-made Create-A-Pokémon moves the calculator's Champions data lists by mistake: not in the game. */
+const FAN_MADE_MOVES: ReadonlySet<string> = new Set(['paleowave', 'polarflare', 'shadowstrike']);
 const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
 
 /** Builds the dex from a calculator generation. Missing tables just give empty lists. */
@@ -46,7 +48,7 @@ export function buildDex(gen: unknown): Dex {
     abilities: Object.values(s.abilities ?? {}).filter(Boolean),
   })).sort(byName);
   const moves: DexMove[] = iterable(g.moves)
-    .filter((m) => m.name && m.name !== '(No Move)' && !m.isZ && !m.isMax)
+    .filter((m) => m.name && m.name !== '(No Move)' && !m.isZ && !m.isMax && !FAN_MADE_MOVES.has(toID(m.name)))
     .map((m) => ({ name: m.name, type: m.type ?? '', category: m.category ?? 'Status', bp: m.basePower ?? 0 }))
     .sort(byName);
   const items: DexItem[] = iterable(g.items).map((i) => ({
