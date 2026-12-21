@@ -8,7 +8,7 @@ import { aliveActive, applyBoost, bestStat, boostMult, effSpeed, heldItem, monKe
 import type { BoostChange, StatusId } from './tables.ts';
 import {
   ALL_STATUS_IMMUNE, CURE_BERRIES, statEffect, ENTRY_BOOSTS, ENTRY_TERRAIN, ENTRY_WEATHER, EXIT_ABILITIES, FIXED_ABILITIES, HP_BERRIES, INTIMIDATE_IMMUNE,
-  SAND_IMMUNE, SAND_IMMUNE_TYPES, STAT_DROP_BLOCKERS, STAT_DROP_ITEMS, STATUS_ABILITY_IMMUNE, STATUS_LABEL, STATUS_TYPE_IMMUNE, STICKY_ABILITIES,
+  ORB_STATUS, SAND_IMMUNE, SAND_IMMUNE_TYPES, STAT_DROP_BLOCKERS, STAT_DROP_ITEMS, STATUS_ABILITY_IMMUNE, STATUS_LABEL, STATUS_TYPE_IMMUNE, STICKY_ABILITIES,
   TERRAIN_EXTENDER, TERRAIN_SEEDS, UNNERVE, WEATHER_ROCKS,
 } from './tables.ts';
 
@@ -558,8 +558,8 @@ export class Effects {
 
   /**
    * End of turn, in the games' order, each step fastest first: weather (Sandstorm damage, Rain Dish, Dry Skin...),
-   * then Grassy Terrain and Leftovers / Black Sludge, then poison, then burn, then Speed Boost. A Pokémon that faints
-   * in one step takes no part in the later ones (so it isn't healed back).
+   * then Grassy Terrain and Leftovers / Black Sludge, then poison, then burn, then Speed Boost, then Flame / Toxic
+   * Orb. A Pokémon that faints in one step takes no part in the later ones (so it isn't healed back).
    */
   residuals(): void {
     const f = this.st.field;
@@ -677,6 +677,15 @@ export class Effects {
 
     step(({ side, name, mon }) => {
       if (toID(mon.ability) === 'speedboost' && !this.st.turn.entered[monKey(side, name)]) this.boostEntry(side, name, mon.ability, { spe: 1 });
+    });
+
+    // Flame Orb / Toxic Orb: last of all, so the new burn or poison hurts only from the next turn. Nothing happens
+    // when the holder already has a condition or can't get this one (a Fire type, Water Veil, Misty Terrain...).
+    step(({ side, name, mon }) => {
+      const status = ORB_STATUS[toID(this.item(mon))];
+      if (!status || mon.status) return;
+      const got = this.inflict(side, name, mon, status);
+      if (got.status) this.log.push({ type: 'effect', side, mon: name, source: mon.item, text: STATUS_LABEL[got.status] });
     });
 
     // Turn counters of Taunt, Encore and Disable.

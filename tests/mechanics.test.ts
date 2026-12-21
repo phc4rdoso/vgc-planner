@@ -1043,3 +1043,37 @@ test('Champions: Toxic Thread poisons and lowers Speed by 2, even on a Pokémon 
   assert.equal(boostsFrom(r!.log, 'Kingambit', 'Toxic Thread')?.spe, -2, 'Steel types still lose Speed (and Defiant answers it)');
   assert.notEqual(r!.end.find((e) => e.name === 'Kingambit')?.condition, 'psn');
 });
+
+test('Flame Orb burns its holder last of all at the end of the turn; the burn hurts from the next turn', () => {
+  const b: Battle = { me: [mon('Garchomp', 'Rough Skin', 'Flame Orb'), mon('Smeargle', 'Own Tempo')], opp: OPP, leads: { me: ['Garchomp', 'Smeargle'], opp: OPP_LEADS } };
+  const turn = [...idle('me', 'Garchomp', 'Smeargle'), ...idle('opp', ...OPP_LEADS)];
+  const [r1, r2] = play(b, turn, turn);
+  assert.deepEqual(effects(r1!.log, 'Garchomp'), ['Flame Orb: burned']);
+  assert.deepEqual(residuals(r1!.log, 'Garchomp'), [], 'no burn damage on the turn it is burned');
+  const last = r1!.log.at(-1)!;
+  assert.ok(last.type === 'effect' && last.mon === 'Garchomp', 'the Orb comes after every other end-of-turn step');
+  assert.equal(r1!.end.find((e) => e.name === 'Garchomp')?.condition, 'brn');
+  assert.deepEqual(residuals(r2!.log, 'Garchomp').map((x) => x.text), ['burn']);
+  assert.deepEqual(effects(r2!.log, 'Garchomp'), [], 'already burned: the Orb does nothing more');
+});
+
+test('Toxic Orb badly poisons its holder, and the poison grows each turn', () => {
+  const b: Battle = { me: [mon('Garchomp', 'Rough Skin', 'Toxic Orb'), mon('Smeargle', 'Own Tempo')], opp: OPP, leads: { me: ['Garchomp', 'Smeargle'], opp: OPP_LEADS } };
+  const turn = [...idle('me', 'Garchomp', 'Smeargle'), ...idle('opp', ...OPP_LEADS)];
+  const [r1, r2, r3] = play(b, turn, turn, turn);
+  assert.deepEqual(effects(r1!.log, 'Garchomp'), ['Toxic Orb: badly poisoned']);
+  assert.equal(r1!.end.find((e) => e.name === 'Garchomp')?.condition, 'tox');
+  const poison = (r: Ready): number => residuals(r.log, 'Garchomp').find((x) => x.text === 'poison')!.pct;
+  assert.ok(Math.abs(poison(r2!) + 100 / 16) < 1, `first poisoned turn: ${poison(r2!)}`);
+  assert.ok(Math.abs(poison(r3!) + 200 / 16) < 1, `second poisoned turn: ${poison(r3!)}`);
+});
+
+test('an Orb does nothing to a Pokémon that can\'t get its condition, or already has one', () => {
+  const [r] = play(
+    { me: [mon('Incineroar', 'Blaze', 'Flame Orb'), mon('Kingambit', 'Defiant', 'Toxic Orb')], opp: [mon('Garchomp', 'Rough Skin', 'Toxic Orb'), mon('Smeargle', 'Own Tempo')], leads: { me: ['Incineroar', 'Kingambit'], opp: ['Garchomp', 'Smeargle'] } },
+    [...idle('me', 'Incineroar', 'Kingambit'), act('opp', 'Smeargle', 'move', 'Will-O-Wisp', 'Garchomp'), act('opp', 'Garchomp', 'move', 'Swords Dance')],
+  );
+  assert.deepEqual(effects(r!.log, 'Incineroar'), [], 'Fire types can\'t be burned');
+  assert.deepEqual(effects(r!.log, 'Kingambit'), [], 'Steel types can\'t be poisoned');
+  assert.equal(r!.end.find((e) => e.name === 'Garchomp')?.condition, 'brn', 'already burned, so its Toxic Orb does nothing');
+});

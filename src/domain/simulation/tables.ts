@@ -18,6 +18,9 @@ export const SETUP_MOVES: Readonly<Record<string, BoostChange>> = {
   noretreat: { atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, growth: { atk: 1, spa: 1 },
 };
 
+/** Items that give their holder a condition at the end of every turn. */
+export const ORB_STATUS: Readonly<Record<string, StatusId>> = { flameorb: 'brn', toxicorb: 'tox' };
+
 /**
  * Stat drops that come with a condition-inflicting status move. They land even when the condition doesn't (already
  * poisoned, a Poison type). Pokémon Champions: Toxic Thread lowers Speed by 2 stages (1 in Scarlet/Violet).
