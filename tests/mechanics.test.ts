@@ -1182,3 +1182,54 @@ test('Flash Fire: a lit Fire boost lasts through Mega Evolution (Mega Heatran ha
     [act('me', 'Heatran', 'move', 'Fire Spin', 'Kingambit'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)]);
   assert.equal(fireBoost(), false, 'switching out ends it');
 });
+
+test('Stalwart (Pokémon Champions) goes around a Substitute', () => {
+  const [, r2] = play(
+    { me: [mon('Garchomp', 'Stalwart'), mon('Rillaboom', 'Grassy Surge')], opp: OPP, leads: { me: ['Garchomp', 'Rillaboom'], opp: OPP_LEADS } },
+    [...idle('me', 'Garchomp', 'Rillaboom'), act('opp', 'Kingambit', 'move', 'Substitute'), ...idle('opp', 'Incineroar')],
+    [act('me', 'Garchomp', 'move', 'Close Combat', 'Kingambit'), ...idle('me', 'Rillaboom'), ...idle('opp', ...OPP_LEADS)],
+  );
+  const [hit] = hitOn(r2!.log, 'Garchomp', 'Close Combat');
+  assert.equal(hit?.substitute, undefined);
+  assert.ok((hit?.maxPct ?? 0) > 0);
+  assert.ok(r2!.end.find((e) => e.name === 'Kingambit')?.effects?.includes('Substitute'), 'the Substitute is still up');
+});
+
+test('Battle Bond: +1 Attack, Sp. Atk and Speed on a knockout, once per battle', () => {
+  const ko = (target: string): TurnAction => ({ ...act('me', 'Greninja-Bond', 'move', 'Ice Beam', target), outcome: { targets: { [target]: { hp: 0 } } } });
+  const [r1, r2] = play(
+    { me: [mon('Greninja-Bond', 'Battle Bond'), mon('Garchomp', 'Rough Skin')], opp: [...OPP, mon('Rillaboom', 'Grassy Surge')],
+      leads: { me: ['Greninja-Bond', 'Garchomp'], opp: OPP_LEADS }, backs: { opp: ['Rillaboom'] } },
+    [ko('Incineroar'), ...idle('me', 'Garchomp'), ...idle('opp', ...OPP_LEADS)],
+    [ko('Kingambit'), ...idle('me', 'Garchomp'), ...idle('opp', 'Kingambit', 'Rillaboom')],
+  );
+  assert.deepEqual(boostsFrom(r1!.log, 'Greninja-Bond', 'Battle Bond'), { atk: 1, spa: 1, spe: 1 });
+  assert.equal(boostsFrom(r2!.log, 'Greninja-Bond', 'Battle Bond'), null, 'only once');
+});
+
+test('Slow Start: Attack and Speed are halved for the first five turns, then it gets going', () => {
+  const b = { me: [mon('Regigigas', 'Slow Start'), mon('Rillaboom', 'Grassy Surge')], opp: OPP, leads: { me: ['Regigigas', 'Rillaboom'], opp: OPP_LEADS } };
+  const turn = (): TurnAction[] => [act('me', 'Regigigas', 'move', 'Close Combat', 'Kingambit'), ...idle('me', 'Rillaboom'), act('opp', 'Incineroar', 'move', 'Close Combat', 'Rillaboom'), ...idle('opp', 'Kingambit')];
+  const turns = play(b, turn(), turn(), turn(), turn(), turn(), turn());
+  const before = (r: Ready): boolean => r.log.findIndex((l) => l.type === 'hit' && l.mon === 'Regigigas') < r.log.findIndex((l) => l.type === 'hit' && l.mon === 'Incineroar');
+  assert.ok(effects(turns[0]!.entry, 'Regigigas').some((t) => t.startsWith('Slow Start: ')));
+  assert.equal(before(turns[0]!), false, 'slowed below Incineroar');
+  assert.equal(lastCalls.find((c) => c.attacker === 'Regigigas')?.attackerOn, true, 'the calculator halves its Attack');
+  assert.equal(lastCalls.filter((c) => c.attacker === 'Regigigas').at(-1)?.attackerOn, false);
+  assert.ok(effects(turns[4]!.log, 'Regigigas').includes('Slow Start: gets its act together'));
+  assert.equal(before(turns[5]!), true, 'full Speed on turn 6');
+});
+
+test('Color Change: Kecleon takes the type of the attack that hit it, until it switches out', () => {
+  const b = { me: [mon('Kecleon', 'Color Change'), mon('Rillaboom', 'Grassy Surge'), mon('Garchomp', 'Rough Skin')], opp: OPP,
+    leads: { me: ['Kecleon', 'Rillaboom'], opp: OPP_LEADS }, backs: { me: ['Garchomp'] } };
+  const hitKecleon = (): TurnAction[] => [...idle('me', 'Kecleon', 'Rillaboom'), act('opp', 'Incineroar', 'move', 'Close Combat', 'Kecleon'), act('opp', 'Kingambit', 'move', 'Ice Beam', 'Kecleon')];
+  const [r1] = play(b, hitKecleon());
+  assert.deepEqual(effects(r1!.log, 'Kecleon'), ['Color Change: becomes Fighting type', 'Color Change: becomes Ice type']);
+  assert.deepEqual(lastCalls.find((c) => c.move === 'Ice Beam')?.defenderTypes, ['Fighting']);
+  assert.ok(r1!.end.find((e) => e.name === 'Kecleon')?.effects?.includes('Ice type'));
+
+  play(b, hitKecleon(), [sw('me', 'Kecleon', 'Garchomp'), ...idle('me', 'Rillaboom'), ...idle('opp', ...OPP_LEADS)],
+    [sw('me', 'Garchomp', 'Kecleon'), ...idle('me', 'Rillaboom'), ...idle('opp', ...OPP_LEADS)], hitKecleon());
+  assert.deepEqual(lastCalls.filter((c) => c.move === 'Close Combat').at(-1)?.defenderTypes, ['Normal'], 'back to Normal after switching out');
+});

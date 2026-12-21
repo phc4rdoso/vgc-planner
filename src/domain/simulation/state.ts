@@ -119,6 +119,12 @@ export interface MonState {
    * Dondozo can't switch out or be forced out, no other Tatsugiri can go in, and Order Up raises a stat by its form.
    */
   commanded: string | null;
+  /** Color Change: the type it took from the last attack that hit it (null: the species' own types). Ends on switching out. */
+  types: string[] | null;
+  /** Slow Start: turns left with Attack and Speed halved (0 when it isn't slowed). Restarts each time it comes in. */
+  slowStart: number;
+  /** Battle Bond: already raised its stats this battle (once per battle, even across switches). */
+  bondUsed: boolean;
 }
 
 export interface Hazards { rocks: boolean; spikes: number; tspikes: number; web: boolean }
@@ -305,6 +311,9 @@ export const aliveActive = (st: BattleState, side: Side): string[] =>
  * The Pokémon in play on a side: on the field, standing, and not inside a Dondozo (Commander). These are the ones
  * that act, can be targeted and count as partners; {@link aliveActive} also has a Tatsugiri inside a Dondozo.
  */
+/** A Pokémon's types now: the species' own, or what Color Change made it. */
+export const typesOfMon = (engine: { typesOf(species: string): string[] }, mon: MonState): string[] => mon.types ?? engine.typesOf(mon.species);
+
 export const inPlay = (st: BattleState, side: Side): string[] => aliveActive(st, side).filter((n) => !st.mons[side][n]!.commanding);
 
 /** Pokémon that could come in now: those brought (lead and back picks) that are neither active nor fainted. Empty if no backs were picked. */
@@ -396,6 +405,7 @@ export function effSpeed(st: BattleState, side: Side, mon: MonState): number {
   if (item === 'choicescarf') speed = Math.floor(speed * 1.5);
   if (item === 'ironball') speed = Math.floor(speed / 2);
   if (mon.unburden && !mon.item) speed *= 2;
+  if (mon.slowStart > 0 && ability === 'slowstart') speed = Math.floor(speed / 2);
   const fast = SPEED_WEATHER[ability];
   const umbrella = item === 'utilityumbrella';
   if (fast && ((fast.weather && st.field.weather === fast.weather && !(umbrella && (fast.weather === 'Rain' || fast.weather === 'Sun'))) || (fast.terrain && st.field.terrain === fast.terrain))) speed *= 2;
@@ -458,7 +468,7 @@ export function initState(engine: CalcEngine, plan: Pick<PlanTab, 'selection'>, 
         charging: null, recharging: null, activeTurns: 0, moveActions: 0, timesHit: 0, lastFailed: false, protectStreak: false,
         lastMove: '', lastTarget: '', choiceLock: null, encore: null, disable: null, taunt: 0, imprison: false, sub: 0, yawn: 0, perish: null,
         seeded: null, saltCure: false, bound: null, trapped: null, destinyBond: false, boosted: null, flashFire: false, charge: false, disguiseBroken: false, transformedFrom: null, confused: 0,
-        commanding: null, commanded: null,
+        commanding: null, commanded: null, types: null, slowStart: 0, bondUsed: false,
       };
       refreshStats(engine, mon);
       st.mons[side][set.species] = mon;

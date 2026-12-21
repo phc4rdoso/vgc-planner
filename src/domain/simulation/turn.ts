@@ -8,13 +8,13 @@ import { Effects, share } from './effects.ts';
 import type { CalcEngine, HitCalc, MoveInfo } from './engine.ts';
 import type { DebuffTarget, EndMon, HitResult, LogEntry, SpeedTie, StatusTarget, TurnResult } from './log.ts';
 import type { BattleState, FieldState, MonState } from './state.ts';
-import { aliveActive, bench, effSpeed, entryOrder, heldItem, inPlay, monKey, newScratch, noHazards, onFieldKey, otherSide, outcomeOf, refreshStats, statsOf, zeroBoosts } from './state.ts';
+import { aliveActive, bench, effSpeed, entryOrder, heldItem, inPlay, monKey, newScratch, noHazards, onFieldKey, otherSide, outcomeOf, refreshStats, statsOf, zeroBoosts, typesOfMon } from './state.ts';
 import type { BoostChange, StatusId } from './tables.ts';
 import {
   ABILITY_SETTERS, ANCHOR_ABILITIES, BIND_TURNS, BINDING_MOVES, CLEARS_STATS, TRAPPING_MOVES, EJECT_ITEMS, EXIT_ABILITIES, PHAZING_MOVES, FIXED_ABILITIES, GRAVITY_BANNED, HAZARD_ATTACKS, HAZARD_MOVES, HEAL_MOVES,
   MOLD_BREAKERS, NOT_REPEATABLE, ON_HIT_ABILITIES, ON_HIT_ITEMS, ON_KO_ABILITIES, ROOM_MOVES, SCREEN_BREAKERS, TEAM_HEAL_MOVES,
   ABSORB_ABILITIES, alwaysConfuses, alwaysDrops, alwaysFlinches, alwaysSelf, alwaysStatus, CONFUSE_MOVES, FREEZE_MAX_TURNS, THAW_MOVES, BREAKS_PROTECT, CHARGE_MOVES, CONTACT_ABILITIES, CONTACT_ITEMS, CONTACT_PROTECT, 
-  DEBUFF_MOVES, FIELD_MOVES, FIRST_TURN_ONLY, HITS_SEMI_INVULNERABLE, IGNORES_REDIRECT, ITEM_REMOVAL, ITEM_SWAP, NEEDS_TARGET_MOVE, PIVOT_MOVES,
+  DEBUFF_MOVES, FIELD_MOVES, FIRST_TURN_ONLY, HITS_SEMI_INVULNERABLE, IGNORES_REDIRECT, SUB_PIERCING, ITEM_REMOVAL, ITEM_SWAP, NEEDS_TARGET_MOVE, PIVOT_MOVES,
   POWDER_MOVES, PRIORITY_BLOCKERS, PROTECT_FAMILY, PROTECT_MOVES, RECHARGE_MOVES, REDIRECT_MOVES, SETUP_MOVES,
   STATUS_LABEL, STATUS_MOVE_DROPS, STATUS_MOVES,
 } from './tables.ts';
@@ -528,7 +528,7 @@ class TurnRunner {
     if ((id === 'snore' || id === 'sleeptalk') && actor.status !== 'slp') return "it isn't asleep";
     if (id === 'fling' && !actor.item) return 'no item to fling';
     if (id === 'steelroller' && !this.st.field.terrain) return 'no terrain';
-    if (id === 'burnup' && !this.engine.typesOf(actor.species).includes('Fire')) return "it isn't Fire type";
+    if (id === 'burnup' && !typesOfMon(this.engine, actor).includes('Fire')) return "it isn't Fire type";
     if (id === 'focuspunch' && (this.st.turn.hitBy[monKey(side, a.mon)]?.length ?? 0) > 0) return 'it lost its focus (hit first)';
     if (id === 'beatup' && !this.beatUpCrew(side).length) return 'no Pokémon able to join in';
     const needs = NEEDS_TARGET_MOVE[id];
@@ -626,7 +626,7 @@ class TurnRunner {
     outgoing.protectStreak = false;
     Object.assign(outgoing, {
       choiceLock: null, encore: null, disable: null, taunt: 0, imprison: false, sub: 0, yawn: 0, perish: null, seeded: null, saltCure: false, bound: null, trapped: null,
-      destinyBond: false, boosted: null, charge: false, flashFire: false, confused: 0,
+      destinyBond: false, boosted: null, charge: false, flashFire: false, confused: 0, types: null, slowStart: 0,
     });
     // Aegislash goes back to Shield Forme when it leaves the field.
     if (toID(outgoing.ability) === 'stancechange' && outgoing.species === 'Aegislash-Blade') { outgoing.species = 'Aegislash-Shield'; refreshStats(this.engine, outgoing); }
@@ -688,7 +688,7 @@ class TurnRunner {
   private trapReason(side: Side, name: string, mon: MonState): string | null {
     // Commander holds both in place, Shed Shell or not (Dondozo stays even after the Tatsugiri inside it faints).
     if (mon.commanded || mon.commanding) return 'Commander';
-    if (this.engine.typesOf(mon.species).includes('Ghost') || toID(heldItem(this.st, mon)) === 'shedshell') return null;
+    if (typesOfMon(this.engine, mon).includes('Ghost') || toID(heldItem(this.st, mon)) === 'shedshell') return null;
     const b = mon.bound;
     if (b && onFieldKey(this.st, b.by) && (b.left > 0 || this.st.turn.stillBound[monKey(side, name)])) return b.move;
     if (mon.trapped && onFieldKey(this.st, mon.trapped.by)) return mon.trapped.source;
@@ -701,7 +701,7 @@ class TurnRunner {
   /** Traps `name` while `by` stays in (not Ghost types, not twice). Returns whether it took hold. */
   private trap(side: Side, name: string, by: string, source: string): boolean {
     const mon = this.st.mons[side][name];
-    if (!mon || mon.fainted || mon.trapped || this.engine.typesOf(mon.species).includes('Ghost')) return false;
+    if (!mon || mon.fainted || mon.trapped || typesOfMon(this.engine, mon).includes('Ghost')) return false;
     mon.trapped = { by, source };
     this.log.push({ type: 'effect', side, mon: name, source, text: "can't switch out" });
     return true;
@@ -717,7 +717,7 @@ class TurnRunner {
     const note = (text: string): void => { this.log.push({ type: 'other', side, mon: a.mon, move: info.name, note: text }); };
     if (!name || !target || target.fainted) { note('fails (no target)'); return; }
     if (id === 'octolock' && this.st.turn.protect[monKey(foe, name)]) { note(`is blocked by ${name}'s Protect`); return; }
-    if (this.engine.typesOf(target.species).includes('Ghost')) { note(`doesn't affect ${name} (Ghost types can't be trapped)`); return; }
+    if (typesOfMon(this.engine, target).includes('Ghost')) { note(`doesn't affect ${name} (Ghost types can't be trapped)`); return; }
     if (target.trapped) { note(`fails (${name} is already trapped)`); return; }
     this.trap(foe, name, monKey(side, a.mon), info.name);
   }
@@ -866,7 +866,7 @@ class TurnRunner {
       const block = this.priorityBlock(side, t);
       if (block) return fail(`blocked by ${block}`);
       if (['goodasgold', 'magicbounce'].includes(toID(target.ability))) return fail(target.ability);
-      if (target.sub && !info.sound && toID(actor.ability) !== 'infiltrator') return fail(`${t.name}'s Substitute`);
+      if (target.sub && !info.sound && !SUB_PIERCING.includes(toID(actor.ability))) return fail(`${t.name}'s Substitute`);
     }
     return { t, target };
   }
@@ -1055,7 +1055,7 @@ class TurnRunner {
         target.yawn = 2;
         return note(`${t.name} grows drowsy: it falls asleep at the end of next turn`);
       case 'leechseed':
-        if (target.seeded || this.engine.typesOf(target.species).includes('Grass')) return note(`fails (${target.seeded ? 'already seeded' : 'Grass type'})`, true);
+        if (target.seeded || typesOfMon(this.engine, target).includes('Grass')) return note(`fails (${target.seeded ? 'already seeded' : 'Grass type'})`, true);
         target.seeded = { side, slot: this.st.active[side].indexOf(a.mon) };
         return note(`${t.name} is seeded`);
       case 'skillswap':
@@ -1126,7 +1126,7 @@ class TurnRunner {
       const target = this.st.mons[t.side][t.name]!;
       const out: StatusTarget = { side: t.side, mon: t.name };
       targets.push(out);
-      const types = this.engine.typesOf(target.species);
+      const types = typesOfMon(this.engine, target);
       const ability = toID(target.ability);
       const foe = t.side !== side;
       const priorityBlock = this.priorityBlock(side, t);
@@ -1306,11 +1306,15 @@ class TurnRunner {
     };
   }
 
-  /** Abilities the calculator applies only when told they're on: Plus / Minus with a partner, Flash Fire once lit, Stakeout on a Pokémon that just came in. */
+  /**
+   * Abilities the calculator applies only when told they're on: Plus / Minus with a partner, Flash Fire once lit,
+   * Slow Start for its five turns, Stakeout on a Pokémon that just came in.
+   */
   private abilityOn(side: Side, name: string, actor: MonState, t: Target): boolean {
     const ability = toID(actor.ability);
     if (ability === 'plus' || ability === 'minus') return inPlay(this.st, side).some((n) => n !== name && ['plus', 'minus'].includes(toID(this.st.mons[side][n]!.ability)));
     if (ability === 'flashfire') return actor.flashFire;
+    if (ability === 'slowstart') return actor.slowStart > 0;
     if (ability === 'stakeout') return this.st.turn.entered[monKey(t.side, t.name)] === true;
     return false;
   }
@@ -1344,7 +1348,7 @@ class TurnRunner {
     const targets = this.resolveTargets(side, a, info, actor);
     const gameType = spread && targets.length < 2 ? 'Singles' : 'Doubles'; // the 0.75 spread cut needs two targets
     const moldBreaker = MOLD_BREAKERS.has(toID(actor.ability));
-    const bypassSub = info.sound || toID(actor.ability) === 'infiltrator';
+    const bypassSub = info.sound || SUB_PIERCING.includes(toID(actor.ability));
     let hazardsLaid = false;
     const helped = this.st.turn.helped[monKey(side, a.mon)] === true;
     // Sheer Force drops the move's added effects, and with them Life Orb's recoil (the calculator adds the power).
@@ -1494,6 +1498,11 @@ class TurnRunner {
       // Dragon Tail / Circle Throw: a target that's still standing is dragged out (an Eject Button or Red Card then stays put).
       if (PHAZING_MOVES.has(id) && t.side !== side && !target.fainted && !actor.fainted && !ANCHOR_ABILITIES.has(toID(target.ability))) this.fx.forceOut(t.side, t.name, info.name);
       if (!isSelf) this.reactToHit(side, a.mon, actor, t, target, info, before);
+      // Color Change: a Pokémon still standing takes the type of the attack that hit it.
+      if (!isSelf && !target.fainted && toID(target.ability) === 'colorchange' && !typesOfMon(this.engine, target).includes(info.type)) {
+        target.types = [info.type];
+        this.log.push({ type: 'effect', side: t.side, mon: t.name, source: target.ability, text: `becomes ${info.type} type` });
+      }
       if (told?.crit && !target.fainted && toID(target.ability) === 'angerpoint') this.boostLog(t.side, t.name, target.ability, { atk: 12 }, { own: true });
       if (target.fainted) this.knockedOut(side, a.mon, actor, t, target);
       if (HAZARD_ATTACKS[id] && t.side !== side && !hazardsLaid) { hazardsLaid = true; this.layHazard(t.side, HAZARD_ATTACKS[id], info.name, side, a.mon); }
@@ -1583,7 +1592,7 @@ class TurnRunner {
         const used = this.fx.takeItem(t.side, t.name);
         this.boostLog(t.side, t.name, used, onItem.boost, { own: true });
       }
-      if (item === 'weaknesspolicy' && this.engine.effectiveness(info.type, target.species) > 1) {
+      if (item === 'weaknesspolicy' && this.engine.effectiveness(info.type, target.species, typesOfMon(this.engine, target)) > 1) {
         const used = this.fx.takeItem(t.side, t.name);
         this.boostLog(t.side, t.name, used, { atk: 2, spa: 2 }, { own: true });
       }
@@ -1611,11 +1620,17 @@ class TurnRunner {
     }
   }
 
-  /** A Pokémon knocked out by an attack: Destiny Bond takes the attacker too; Moxie and friends raise its stats. */
+  /** A Pokémon knocked out by an attack: Destiny Bond takes the attacker too; Battle Bond, Moxie and friends raise its stats. */
   private knockedOut(side: Side, user: string, actor: MonState, t: Target, target: MonState): void {
     this.fx.fainted(t.side, t.name);
     if (t.side === side) return;
     if (target.destinyBond && !actor.fainted) { this.fx.hurt(side, user, actor.hp, `${t.name}'s Destiny Bond`); return; }
+    // Battle Bond (Scarlet / Violet and Pokémon Champions): +1 Attack, Sp. Atk and Speed, once per battle.
+    if (toID(actor.ability) === 'battlebond' && !actor.bondUsed && !actor.fainted) {
+      actor.bondUsed = true;
+      this.boostLog(side, user, actor.ability, { atk: 1, spa: 1, spe: 1 }, { own: true });
+      return;
+    }
     const onKo = ON_KO_ABILITIES[toID(actor.ability)];
     if (!onKo || actor.fainted) return;
     const stat = onKo === 'best' ? bestStatOf(actor) : null;
@@ -1727,6 +1742,8 @@ function volatileLabels(st: BattleState, m: MonState): string[] {
   if (m.transformedFrom) out.push(`Transformed`);
   if (m.commanding) out.push(`Inside ${m.commanding}`);
   if (m.commanded) out.push(`Commander: ${m.commanded}`);
+  if (m.types) out.push(`${m.types.join('/')} type`);
+  if (m.slowStart > 0 && toID(m.ability) === 'slowstart') out.push(`Slow Start ${m.slowStart}`);
   return out;
 }
 

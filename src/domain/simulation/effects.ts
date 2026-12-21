@@ -4,7 +4,7 @@ import type { BoostKey, Side } from '../types.ts';
 import type { CalcEngine } from './engine.ts';
 import type { LogEntry, StatChange } from './log.ts';
 import type { BattleState, FieldState, MonState } from './state.ts';
-import { aliveActive, applyBoost, bestStat, boostMult, effSpeed, heldItem, monKey, onFieldKey, otherSide, statsOf, zeroBoosts } from './state.ts';
+import { aliveActive, applyBoost, bestStat, boostMult, effSpeed, heldItem, monKey, onFieldKey, otherSide, statsOf, zeroBoosts, typesOfMon } from './state.ts';
 import type { BoostChange, StatusId } from './tables.ts';
 import {
   ALL_STATUS_IMMUNE, CURE_BERRIES, statEffect, ENTRY_BOOSTS, ENTRY_TERRAIN, ENTRY_WEATHER, EXIT_ABILITIES, FIXED_ABILITIES, HP_BERRIES, INTIMIDATE_IMMUNE,
@@ -81,12 +81,12 @@ export class Effects {
   /** Not Flying type, no Levitate, no Air Balloon (everyone is grounded under Gravity): affected by terrain. */
   grounded(mon: MonState): boolean {
     if (this.st.field.gravity > 0) return true;
-    return !this.engine.typesOf(mon.species).includes('Flying') && toID(mon.ability) !== 'levitate' && toID(this.item(mon)) !== 'airballoon';
+    return !typesOfMon(this.engine, mon).includes('Flying') && toID(mon.ability) !== 'levitate' && toID(this.item(mon)) !== 'airballoon';
   }
 
   /** Grass types, Overcoat and Safety Goggles ignore powder moves (Spore, Rage Powder...). */
   powderImmune(mon: MonState): boolean {
-    return this.engine.typesOf(mon.species).includes('Grass') || toID(mon.ability) === 'overcoat' || toID(this.item(mon)) === 'safetygoggles';
+    return typesOfMon(this.engine, mon).includes('Grass') || toID(mon.ability) === 'overcoat' || toID(this.item(mon)) === 'safetygoggles';
   }
 
   /** Magic Guard: only attacks can hurt it. */
@@ -212,7 +212,7 @@ export class Effects {
     const target = this.mon(side, name);
     if (!target || target.fainted) return { blocked: 'fainted' };
     if (target.status) return { blocked: `already ${STATUS_LABEL[target.status]}` };
-    const types = this.engine.typesOf(target.species);
+    const types = typesOfMon(this.engine, target);
     const ability = toID(target.ability);
     const corrosion = actor !== null && toID(actor.ability) === 'corrosion' && (status === 'psn' || status === 'tox');
     const immuneType = corrosion ? undefined : STATUS_TYPE_IMMUNE[status].find((t) => types.includes(t));
@@ -433,6 +433,11 @@ export class Effects {
     if (boost && !mon.entryBoosted) { mon.entryBoosted = true; this.boostEntry(side, name, mon.ability, boost); }
     // Special Order (Mega Tatsugiri, Pokémon Champions): +1 Sp. Atk on Mega Evolving and every time it comes in.
     if (ability === 'specialorder') this.boostEntry(side, name, mon.ability, { spa: 1 });
+    // Slow Start: Attack and Speed halved for five turns, counting the one it comes in on.
+    if (ability === 'slowstart' && !mega) {
+      mon.slowStart = 5;
+      this.log.push({ type: 'effect', side, mon: name, source: mon.ability, text: "can't get it going: Attack and Speed halved for 5 turns" });
+    }
 
     const foe = otherSide(side);
     const foes = aliveActive(this.st, foe).map((n) => this.st.mons[foe][n]!);
@@ -513,7 +518,7 @@ export class Effects {
     const max = statsOf(mon).hp;
     const guard = this.indirectImmune(mon);
     if (h.rocks && !guard) {
-      const fraction = this.engine.effectiveness('Rock', mon.species) / 8;
+      const fraction = this.engine.effectiveness('Rock', mon.species, typesOfMon(this.engine, mon)) / 8;
       if (fraction > 0) this.hurt(side, name, share(max, fraction).amount, 'Stealth Rock', fraction);
     }
     if (!this.grounded(mon) || mon.fainted) return;
@@ -522,7 +527,7 @@ export class Effects {
       this.hurt(side, name, share(max, fraction).amount, 'Spikes', fraction);
     }
     if (h.tspikes && !mon.fainted) {
-      const types = this.engine.typesOf(mon.species);
+      const types = typesOfMon(this.engine, mon);
       if (types.includes('Poison')) { h.tspikes = 0; this.log.push({ type: 'effect', side, mon: name, source: 'Toxic Spikes', text: 'absorbed' }); }
       else {
         const got = this.inflict(side, name, null, h.tspikes > 1 ? 'tox' : 'psn');
@@ -592,8 +597,8 @@ export class Effects {
 
   /**
    * End of turn, in the games' order, each step fastest first: weather (Sandstorm damage, Rain Dish, Dry Skin...),
-   * then Grassy Terrain and Leftovers / Black Sludge, then poison, then burn, then Speed Boost, then Flame / Toxic
-   * Orb. A Pokémon that faints in one step takes no part in the later ones (so it isn't healed back).
+   * then Grassy Terrain and Leftovers / Black Sludge, then poison, then burn, then Speed Boost, then Slow Start's
+   * countdown, then Flame / Toxic Orb. A Pokémon that faints in one step takes no part in the later ones (so it isn't healed back).
    */
   residuals(): void {
     const f = this.st.field;
@@ -608,7 +613,7 @@ export class Effects {
       const ability = toID(mon.ability);
       const guard = this.indirectImmune(mon);
       if (f.weather === 'Sand') {
-        const types = this.engine.typesOf(mon.species);
+        const types = typesOfMon(this.engine, mon);
         if (!guard && !SAND_IMMUNE_TYPES.some((t) => types.includes(t)) && !SAND_IMMUNE.includes(ability) && !SAND_IMMUNE.includes(toID(this.item(mon)))) {
           hurt(a, max, 1 / 16, 'Sandstorm');
         }
@@ -635,7 +640,7 @@ export class Effects {
       const item = toID(this.item(mon));
       if (item === 'leftovers') heal(a, max, 1 / 16, mon.item);
       if (item === 'blacksludge') {
-        if (this.engine.typesOf(mon.species).includes('Poison')) heal(a, max, 1 / 16, mon.item);
+        if (typesOfMon(this.engine, mon).includes('Poison')) heal(a, max, 1 / 16, mon.item);
         else if (!this.indirectImmune(mon)) hurt(a, max, 1 / 8, mon.item);
       }
     });
@@ -689,7 +694,7 @@ export class Effects {
     // Salt Cure: Pokémon Champions halves it to 1/16 a turn, 1/8 for Water and Steel types (1/8 and 1/4 in Scarlet/Violet).
     step((a, max) => {
       if (!a.mon.saltCure || this.indirectImmune(a.mon)) return;
-      const types = this.engine.typesOf(a.mon.species);
+      const types = typesOfMon(this.engine, a.mon);
       hurt(a, max, types.includes('Water') || types.includes('Steel') ? 1 / 8 : 1 / 16, 'Salt Cure');
     });
 
@@ -711,6 +716,13 @@ export class Effects {
 
     step(({ side, name, mon }) => {
       if (toID(mon.ability) === 'speedboost' && !this.st.turn.entered[monKey(side, name)]) this.boostEntry(side, name, mon.ability, { spe: 1 });
+    });
+
+    // Slow Start counts down; after the fifth turn the Pokémon gets going.
+    step(({ side, name, mon }) => {
+      if (mon.slowStart <= 0) return;
+      mon.slowStart--;
+      if (mon.slowStart === 0 && toID(mon.ability) === 'slowstart') this.log.push({ type: 'effect', side, mon: name, source: mon.ability, text: 'gets its act together' });
     });
 
     // Flame Orb / Toxic Orb: last of all, so the new burn or poison hurts only from the next turn. Nothing happens

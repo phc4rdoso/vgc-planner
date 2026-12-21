@@ -29,6 +29,9 @@ export const SPECIES: Record<string, StatTable> = {
   'Tatsugiri-Stretchy': { hp: 68, atk: 50, def: 60, spa: 120, spd: 95, spe: 82 },
   Heatran: { hp: 91, atk: 90, def: 106, spa: 130, spd: 106, spe: 77 },
   'Heatran-Mega': { hp: 91, atk: 120, def: 106, spa: 175, spd: 141, spe: 67 },
+  Kecleon: { hp: 60, atk: 90, def: 70, spa: 60, spd: 120, spe: 40 },
+  Regigigas: { hp: 110, atk: 160, def: 110, spa: 80, spd: 110, spe: 100 },
+  'Greninja-Bond': { hp: 72, atk: 95, def: 67, spa: 103, spd: 71, spe: 122 },
   Dondozo: { hp: 150, atk: 100, def: 115, spa: 65, spd: 65, spe: 35 },
 };
 
@@ -39,6 +42,7 @@ export const TYPES: Record<string, string[]> = {
   Tyranitar: ['Rock', 'Dark'], 'Tyranitar-Mega': ['Rock', 'Dark'],
   Blaziken: ['Fire', 'Fighting'], 'Blaziken-Mega': ['Fire', 'Fighting'],
   Tatsugiri: ['Dragon', 'Water'], 'Tatsugiri-Curly-Mega': ['Dragon', 'Water'], 'Tatsugiri-Droopy': ['Dragon', 'Water'], 'Tatsugiri-Stretchy': ['Dragon', 'Water'],
+  Kecleon: ['Normal'], Regigigas: ['Normal'], 'Greninja-Bond': ['Water', 'Dark'],
   Dondozo: ['Water'], Heatran: ['Fire', 'Steel'], 'Heatran-Mega': ['Fire', 'Steel'],
 };
 
@@ -59,7 +63,7 @@ export const DEFAULT_ABILITY: Record<string, string> = {
   Aerodactyl: 'Pressure', 'Aerodactyl-Mega': 'Tough Claws', Garchomp: 'Rough Skin', 'Garchomp-Mega': 'Sand Force',
   Charizard: 'Blaze', 'Charizard-Mega-Y': 'Drought', Tyranitar: 'Sand Stream', 'Tyranitar-Mega': 'Sand Stream', Blaziken: 'Blaze', 'Blaziken-Mega': 'Speed Boost',
   Tatsugiri: 'Commander', 'Tatsugiri-Curly-Mega': 'Special Order', 'Tatsugiri-Droopy': 'Commander', 'Tatsugiri-Stretchy': 'Commander', Dondozo: 'Unaware',
-  Heatran: 'Flash Fire', 'Heatran-Mega': 'Water Compaction',
+  Heatran: 'Flash Fire', 'Heatran-Mega': 'Water Compaction', Kecleon: 'Color Change', Regigigas: 'Slow Start', 'Greninja-Bond': 'Battle Bond',
 };
 
 interface MoveData { name: string; bp: number; category: string; target: string; priority: number; type: string; contact?: boolean; sound?: boolean; recoil?: [number, number]; drain?: [number, number]; multihit?: boolean }
@@ -163,12 +167,12 @@ export const MOVES: Record<string, MoveData> = {
   bulletseed: mv('Bullet Seed', 25, 'Physical', 'normal', 0, 'Grass', { multihit: true }),
 };
 
-export interface CalcCall { attacker: string; defender: string; move: string; field: FieldOptions; attackerBoostAtk: number; defenderHP: number; attackerStatus: string; attackerAbility: string; bp: number; crit: boolean; hits: number }
+export interface CalcCall { attacker: string; defender: string; move: string; field: FieldOptions; attackerBoostAtk: number; defenderHP: number; attackerStatus: string; attackerAbility: string; bp: number; crit: boolean; hits: number; defenderTypes: string[]; attackerOn: boolean }
 
 const idOf = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const mult = (b: number): number => (b >= 0 ? (2 + b) / 2 : 2 / (2 - b));
 
-interface StubPokemon extends CalcPokemon { name: string; status: string; item: string }
+interface StubPokemon extends CalcPokemon { name: string; status: string; item: string; types: string[]; abilityOn: boolean }
 
 export function makeStubCalc(options: { champions?: boolean } = {}): { lib: CalcLib; calls: CalcCall[] } {
   const champions = options.champions ?? true;
@@ -183,11 +187,11 @@ export function makeStubCalc(options: { champions?: boolean } = {}): { lib: Calc
 
   class Pokemon implements StubPokemon {
     name: string; species: { baseStats: StatTable }; rawStats: StatTable; stats: StatTable; types: string[]; status: string; ability: string; item: string;
-    boosts = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }; originalCurHP = 0;
+    boosts = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }; originalCurHP = 0; abilityOn = false;
     constructor(gen: CalcGeneration, name: string, o: Record<string, unknown> = {}) {
       const base = SPECIES[name];
       if (!base) throw new Error(`unknown species ${name}`);
-      this.name = name; this.species = { baseStats: base }; this.types = TYPES[name] ?? []; this.status = String(o.status ?? '');
+      this.name = name; this.species = { baseStats: base }; this.types = (o.overrides as { types?: string[] } | undefined)?.types ?? TYPES[name] ?? []; this.abilityOn = o.abilityOn === true; this.status = String(o.status ?? '');
       this.ability = String(o.ability ?? DEFAULT_ABILITY[name] ?? '');
       this.item = String(o.item ?? '');
       const ev = (o.evs ?? {}) as Partial<StatTable>;
@@ -226,7 +230,7 @@ export function makeStubCalc(options: { champions?: boolean } = {}): { lib: Calc
     },
     calculate(_gen, attacker, defender, move, field) {
       const att = attacker as StubPokemon; const def = defender as StubPokemon; const f = field as unknown as FieldOptions;
-      calls.push({ attacker: att.name, defender: def.name, move: move.name ?? '', field: f, attackerBoostAtk: att.boosts.atk, defenderHP: def.originalCurHP, attackerStatus: att.status, attackerAbility: att.ability ?? '', bp: (move as Move).bp, crit: (move as Move).isCrit, hits: (move as Move).hits });
+      calls.push({ attacker: att.name, defender: def.name, move: move.name ?? '', field: f, attackerBoostAtk: att.boosts.atk, defenderHP: def.originalCurHP, attackerStatus: att.status, attackerAbility: att.ability ?? '', bp: (move as Move).bp, crit: (move as Move).isCrit, hits: (move as Move).hits, defenderTypes: def.types, attackerOn: att.abilityOn });
       if (move.name === 'Earthquake' && def.name === 'Aerodactyl') return { damage: 0 };
       if (move.type === 'Fire' && def.ability === 'Flash Fire') return { damage: 0 };
       const bp = (move as Move).bp;

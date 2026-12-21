@@ -74,3 +74,11 @@ test('Aegislash starts in Shield Forme, turns to Blade to attack and back to Shi
   assert.deepEqual(forms(r2!.log), ['changes to Shield Forme']);
   assert.equal(r2!.state.mons.me.Aegislash!.species, 'Aegislash-Shield');
 });
+
+test('Champions abilities the calculator has wrong: Mega Skarmory has Stalwart and Mega Hawlucha No Guard', () => {
+  assert.equal(engine.defaultAbility('Skarmory-Mega'), 'Stalwart');
+  assert.equal(engine.defaultAbility('Hawlucha-Mega'), 'No Guard');
+  assert.deepEqual(engine.dex().findSpecies('Skarmory-Mega')?.abilities, ['Stalwart']);
+  assert.deepEqual(engine.dex().findSpecies('Hawlucha-Mega')?.abilities, ['No Guard']);
+  assert.equal(engine.defaultAbility('Skarmory'), 'Keen Eye', 'the base form is unchanged');
+});

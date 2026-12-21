@@ -170,6 +170,9 @@ export const REDIRECT_MOVES: Readonly<Record<string, { powder?: true }>> = { fol
 /** Abilities and moves that ignore redirection. */
 export const IGNORES_REDIRECT: readonly string[] = ['stalwart', 'propellertail', 'snipeshot'];
 
+/** Abilities whose moves go around a Substitute: Infiltrator, and Stalwart in Pokémon Champions. */
+export const SUB_PIERCING: readonly string[] = ['infiltrator', 'stalwart'];
+
 /**
  * Abilities that absorb one move type (the calculator already treats the holder as immune): what they give
  * instead. `redirect` also draws single-target moves of that type, like Lightning Rod.
