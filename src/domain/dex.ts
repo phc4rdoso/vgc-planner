@@ -34,7 +34,17 @@ interface RawGen { species?: Table<RawSpecies>; moves?: Table<RawMove>; items?: 
 const iterable = <T>(t: Table<T> | undefined): T[] => {
   try { return t && typeof t[Symbol.iterator] === 'function' ? [...t] : []; } catch { return []; }
 };
+/** Fan-made Create-A-Pokémon moves the calculator's Champions data lists by mistake: not in the game. */
+const FAN_MADE_MOVES: ReadonlySet<string> = new Set(['paleowave', 'polarflare', 'shadowstrike']);
 const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
+/**
+ * Abilities the calculator's data has wrong for Pokémon Champions, by species: what the game gives them (checked
+ * against Serebii's Champions Pokédex and its list of Mega abilities).
+ */
+export const ABILITY_FIXES: Readonly<Record<string, readonly string[]>> = {
+  'Skarmory-Mega': ['Stalwart'],
+  'Hawlucha-Mega': ['No Guard'],
+};
 
 /** Builds the dex from a calculator generation. Missing tables just give empty lists. */
 export function buildDex(gen: unknown): Dex {
@@ -43,10 +53,10 @@ export function buildDex(gen: unknown): Dex {
     name: s.name,
     types: [...(s.types ?? [])],
     base: { ...(s.baseStats ?? { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }) },
-    abilities: Object.values(s.abilities ?? {}).filter(Boolean),
+    abilities: [...(ABILITY_FIXES[s.name] ?? Object.values(s.abilities ?? {}).filter(Boolean))],
   })).sort(byName);
   const moves: DexMove[] = iterable(g.moves)
-    .filter((m) => m.name && m.name !== '(No Move)' && !m.isZ && !m.isMax)
+    .filter((m) => m.name && m.name !== '(No Move)' && !m.isZ && !m.isMax && !FAN_MADE_MOVES.has(toID(m.name)))
     .map((m) => ({ name: m.name, type: m.type ?? '', category: m.category ?? 'Status', bp: m.basePower ?? 0 }))
     .sort(byName);
   const items: DexItem[] = iterable(g.items).map((i) => ({

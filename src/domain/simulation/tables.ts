@@ -18,6 +18,15 @@ export const SETUP_MOVES: Readonly<Record<string, BoostChange>> = {
   noretreat: { atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, growth: { atk: 1, spa: 1 },
 };
 
+/** Items that give their holder a condition at the end of every turn. */
+export const ORB_STATUS: Readonly<Record<string, StatusId>> = { flameorb: 'brn', toxicorb: 'tox' };
+
+/**
+ * Stat drops that come with a condition-inflicting status move. They land even when the condition doesn't (already
+ * poisoned, a Poison type). Pokémon Champions: Toxic Thread lowers Speed by 2 stages (1 in Scarlet/Violet).
+ */
+export const STATUS_MOVE_DROPS: Readonly<Record<string, BoostChange>> = { toxicthread: { spe: -2 } };
+
 /** Status moves that lower the target's stats. */
 export const DEBUFF_MOVES: Readonly<Record<string, BoostChange>> = {
   screech: { def: -2 }, faketears: { spd: -2 }, metalsound: { spd: -2 }, charm: { atk: -2 }, featherdance: { atk: -2 },
@@ -160,6 +169,9 @@ export const SAND_IMMUNE: readonly string[] = ['sandveil', 'sandrush', 'sandforc
 export const REDIRECT_MOVES: Readonly<Record<string, { powder?: true }>> = { followme: {}, ragepowder: { powder: true } };
 /** Abilities and moves that ignore redirection. */
 export const IGNORES_REDIRECT: readonly string[] = ['stalwart', 'propellertail', 'snipeshot'];
+
+/** Abilities whose moves go around a Substitute: Infiltrator, and Stalwart in Pokémon Champions. */
+export const SUB_PIERCING: readonly string[] = ['infiltrator', 'stalwart'];
 
 /**
  * Abilities that absorb one move type (the calculator already treats the holder as immune): what they give
@@ -360,5 +372,5 @@ export const chanceEffects = (id: string): { target: string[]; self: string[] } 
 /** Abilities that do something as their holder comes in, so the order of simultaneous entries can matter. */
 export const ENTRY_EFFECT_ABILITIES: ReadonlySet<string> = new Set([
   ...Object.keys(ENTRY_WEATHER), ...Object.keys(ENTRY_TERRAIN), ...Object.keys(ENTRY_BOOSTS),
-  'intimidate', 'download', 'hospitality', 'curiousmedicine', 'costar', 'screencleaner', 'trace', 'imposter',
+  'intimidate', 'download', 'specialorder', 'hospitality', 'curiousmedicine', 'costar', 'screencleaner', 'trace', 'imposter',
 ]);

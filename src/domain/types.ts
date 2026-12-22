@@ -3,6 +3,8 @@
  * can be persisted in the browser today and sent over an API tomorrow.
  */
 
+import type { RegulationId } from './regulation.ts';
+
 /** "me" is the user's team, "opp" the opponent's. */
 export type Side = 'me' | 'opp';
 export const SIDES: readonly Side[] = ['me', 'opp'] as const;
@@ -151,6 +153,11 @@ export interface Team {
   id: string;
   name: string;
   paste: string;
+  /**
+   * The ranked regulation the team is built for. Its gameplans are played in it too: a gameplan's opponent must fit
+   * the same regulation (one gameplan never mixes regulations).
+   */
+  regulation: RegulationId;
   plans: Plan[];
 }
 

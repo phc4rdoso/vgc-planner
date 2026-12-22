@@ -30,8 +30,14 @@
 .folder-row.active, .plan-row.active { background: var(--me-soft); }
 .folder-row .name { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-row .count { color: var(--ink-3); font-size: 12px; }
+/* A regulation's group of teams. */
+.reg-group + .reg-group { margin-top: 8px; }
+.reg-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.reg-head:hover { background: var(--bg); color: var(--ink-2); }
+.reg-head .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reg-past { font-size: 10px; border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; }
 .caret { width: 16px; color: var(--ink-3); display: inline-flex; justify-content: center; transition: transform .12s; }
-.folder.open > .folder-row .caret { transform: rotate(90deg); }
+.folder.open > .folder-row .caret, .reg-group.open > .reg-head .caret { transform: rotate(90deg); }
 .plans { margin: 0 0 4px 22px; border-left: 1px solid var(--line-soft); padding-left: 6px; }
 .plan-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 .plan-row.active .name { color: var(--ink); font-weight: 600; }
@@ -62,6 +68,8 @@
 .title-input { font-size: 18px; font-weight: 700; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 4px 8px; min-width: 120px; letter-spacing: -.01em; }
 .title-input:hover { border-color: var(--line-soft); }
 .title-input:focus { border-color: var(--me); outline: none; background: var(--panel); }
+/* The team's regulation: a list styled like the chip it replaces. */
+.reg-pick { font-weight: 600; color: var(--me); background: var(--me-soft); border-color: transparent; border-radius: 99px; }
 .spacer { flex: 1; }
 /* Source code and Buy Me a Coffee, at the right end of the top bar. */
 .ext-links { display: flex; align-items: center; gap: 6px; margin-left: 4px; padding-left: 10px; border-left: 1px solid var(--line-soft); }
@@ -94,6 +102,7 @@
 .section h3 { margin: 0 0 12px; font-size: 15px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; }
 .section-head h3 { margin: 0; }
+.section-head .btn { white-space: nowrap; flex-shrink: 0; }
 textarea.paste { width: 100%; min-height: 160px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; }
 textarea.paste:focus, .field:focus { border-color: var(--me); outline: none; }
 .field { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; background: var(--panel); }

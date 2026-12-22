@@ -4,11 +4,11 @@ import type { BoostKey, Side } from '../types.ts';
 import type { CalcEngine } from './engine.ts';
 import type { LogEntry, StatChange } from './log.ts';
 import type { BattleState, FieldState, MonState } from './state.ts';
-import { aliveActive, applyBoost, bestStat, boostMult, effSpeed, heldItem, monKey, onFieldKey, otherSide, statsOf, zeroBoosts } from './state.ts';
+import { aliveActive, applyBoost, bestStat, boostMult, effSpeed, heldItem, monKey, onFieldKey, otherSide, statsOf, zeroBoosts, typesOfMon } from './state.ts';
 import type { BoostChange, StatusId } from './tables.ts';
 import {
   ALL_STATUS_IMMUNE, CURE_BERRIES, statEffect, ENTRY_BOOSTS, ENTRY_TERRAIN, ENTRY_WEATHER, EXIT_ABILITIES, FIXED_ABILITIES, HP_BERRIES, INTIMIDATE_IMMUNE,
-  SAND_IMMUNE, SAND_IMMUNE_TYPES, STAT_DROP_BLOCKERS, STAT_DROP_ITEMS, STATUS_ABILITY_IMMUNE, STATUS_LABEL, STATUS_TYPE_IMMUNE, STICKY_ABILITIES,
+  ORB_STATUS, SAND_IMMUNE, SAND_IMMUNE_TYPES, STAT_DROP_BLOCKERS, STAT_DROP_ITEMS, STATUS_ABILITY_IMMUNE, STATUS_LABEL, STATUS_TYPE_IMMUNE, STICKY_ABILITIES,
   TERRAIN_EXTENDER, TERRAIN_SEEDS, UNNERVE, WEATHER_ROCKS,
 } from './tables.ts';
 
@@ -81,12 +81,12 @@ export class Effects {
   /** Not Flying type, no Levitate, no Air Balloon (everyone is grounded under Gravity): affected by terrain. */
   grounded(mon: MonState): boolean {
     if (this.st.field.gravity > 0) return true;
-    return !this.engine.typesOf(mon.species).includes('Flying') && toID(mon.ability) !== 'levitate' && toID(this.item(mon)) !== 'airballoon';
+    return !typesOfMon(this.engine, mon).includes('Flying') && toID(mon.ability) !== 'levitate' && toID(this.item(mon)) !== 'airballoon';
   }
 
   /** Grass types, Overcoat and Safety Goggles ignore powder moves (Spore, Rage Powder...). */
   powderImmune(mon: MonState): boolean {
-    return this.engine.typesOf(mon.species).includes('Grass') || toID(mon.ability) === 'overcoat' || toID(this.item(mon)) === 'safetygoggles';
+    return typesOfMon(this.engine, mon).includes('Grass') || toID(mon.ability) === 'overcoat' || toID(this.item(mon)) === 'safetygoggles';
   }
 
   /** Magic Guard: only attacks can hurt it. */
@@ -131,6 +131,9 @@ export class Effects {
 
   /** Queues a forced switch (carried out after the current action, into the Pokémon picked on its action). */
   forceOut(side: Side, name: string, reason: string): void {
+    // Commander: neither the Dondozo nor the Tatsugiri inside it can be made to leave.
+    const mon = this.st.mons[side][name];
+    if (mon?.commanded || mon?.commanding) return;
     if (!this.onField(side, name) || !this.st.party[side].some((n) => !this.st.active[side].includes(n) && !this.st.mons[side][n]?.fainted)) return;
     if (this.st.turn.forced.some((f) => f.side === side && f.name === name)) return;
     this.st.turn.forced.push({ side, name, reason });
@@ -209,7 +212,7 @@ export class Effects {
     const target = this.mon(side, name);
     if (!target || target.fainted) return { blocked: 'fainted' };
     if (target.status) return { blocked: `already ${STATUS_LABEL[target.status]}` };
-    const types = this.engine.typesOf(target.species);
+    const types = typesOfMon(this.engine, target);
     const ability = toID(target.ability);
     const corrosion = actor !== null && toID(actor.ability) === 'corrosion' && (status === 'psn' || status === 'tox');
     const immuneType = corrosion ? undefined : STATUS_TYPE_IMMUNE[status].find((t) => types.includes(t));
@@ -428,6 +431,13 @@ export class Effects {
 
     const boost = ENTRY_BOOSTS[ability];
     if (boost && !mon.entryBoosted) { mon.entryBoosted = true; this.boostEntry(side, name, mon.ability, boost); }
+    // Special Order (Mega Tatsugiri, Pokémon Champions): +1 Sp. Atk on Mega Evolving and every time it comes in.
+    if (ability === 'specialorder') this.boostEntry(side, name, mon.ability, { spa: 1 });
+    // Slow Start: Attack and Speed halved for five turns, counting the one it comes in on.
+    if (ability === 'slowstart' && !mega) {
+      mon.slowStart = 5;
+      this.log.push({ type: 'effect', side, mon: name, source: mon.ability, text: "can't get it going: Attack and Speed halved for 5 turns" });
+    }
 
     const foe = otherSide(side);
     const foes = aliveActive(this.st, foe).map((n) => this.st.mons[foe][n]!);
@@ -457,6 +467,35 @@ export class Effects {
     }
     this.seed(side, name);
     this.boosterEnergy(side, name);
+    this.commander(side);
+  }
+
+  /**
+   * Commander: a Tatsugiri with the ability goes inside an ally Dondozo as soon as both are on the field (whichever
+   * came in last), and that Dondozo gets +2 in every stat (lowered instead with Contrary). A Dondozo takes only one
+   * Tatsugiri per stay on the field, even after it faints. A Mega Tatsugiri has Special Order, not Commander.
+   */
+  commander(side: Side): void {
+    const here = aliveActive(this.st, side).map((n) => ({ name: n, mon: this.st.mons[side][n]! }));
+    const tatsugiri = here.find((x) => toID(x.mon.ability) === 'commander' && /^tatsugiri/i.test(x.mon.species) && !x.mon.commanding);
+    const dondozo = here.find((x) => toID(x.mon.species) === 'dondozo' && !x.mon.commanded);
+    if (!tatsugiri || !dondozo) return;
+    tatsugiri.mon.commanding = dondozo.name;
+    dondozo.mon.commanded = tatsugiri.name;
+    this.log.push({ type: 'effect', side, mon: tatsugiri.name, source: tatsugiri.mon.ability, text: `goes inside ${dondozo.name}` });
+    this.boostEntry(side, dondozo.name, `${tatsugiri.name}'s ${tatsugiri.mon.ability}`, { atk: 2, def: 2, spa: 2, spd: 2, spe: 2 });
+  }
+
+  /** A Tatsugiri comes back out of its Dondozo once that Dondozo has fainted (or left the field). */
+  releaseCommanders(): void {
+    for (const side of ['me', 'opp'] as const) {
+      for (const name of aliveActive(this.st, side)) {
+        const mon = this.st.mons[side][name]!;
+        if (!mon.commanding || onFieldKey(this.st, monKey(side, mon.commanding))) continue;
+        this.log.push({ type: 'effect', side, mon: name, source: mon.ability, text: `comes out of ${mon.commanding}` });
+        mon.commanding = null;
+      }
+    }
   }
 
   /** Booster Energy switches Protosynthesis / Quark Drive on when the sun or Electric Terrain doesn't (used up). */
@@ -479,7 +518,7 @@ export class Effects {
     const max = statsOf(mon).hp;
     const guard = this.indirectImmune(mon);
     if (h.rocks && !guard) {
-      const fraction = this.engine.effectiveness('Rock', mon.species) / 8;
+      const fraction = this.engine.effectiveness('Rock', mon.species, typesOfMon(this.engine, mon)) / 8;
       if (fraction > 0) this.hurt(side, name, share(max, fraction).amount, 'Stealth Rock', fraction);
     }
     if (!this.grounded(mon) || mon.fainted) return;
@@ -488,7 +527,7 @@ export class Effects {
       this.hurt(side, name, share(max, fraction).amount, 'Spikes', fraction);
     }
     if (h.tspikes && !mon.fainted) {
-      const types = this.engine.typesOf(mon.species);
+      const types = typesOfMon(this.engine, mon);
       if (types.includes('Poison')) { h.tspikes = 0; this.log.push({ type: 'effect', side, mon: name, source: 'Toxic Spikes', text: 'absorbed' }); }
       else {
         const got = this.inflict(side, name, null, h.tspikes > 1 ? 'tox' : 'psn');
@@ -558,8 +597,8 @@ export class Effects {
 
   /**
    * End of turn, in the games' order, each step fastest first: weather (Sandstorm damage, Rain Dish, Dry Skin...),
-   * then Grassy Terrain and Leftovers / Black Sludge, then poison, then burn, then Speed Boost. A Pokémon that faints
-   * in one step takes no part in the later ones (so it isn't healed back).
+   * then Grassy Terrain and Leftovers / Black Sludge, then poison, then burn, then Speed Boost, then Slow Start's
+   * countdown, then Flame / Toxic Orb. A Pokémon that faints in one step takes no part in the later ones (so it isn't healed back).
    */
   residuals(): void {
     const f = this.st.field;
@@ -574,7 +613,7 @@ export class Effects {
       const ability = toID(mon.ability);
       const guard = this.indirectImmune(mon);
       if (f.weather === 'Sand') {
-        const types = this.engine.typesOf(mon.species);
+        const types = typesOfMon(this.engine, mon);
         if (!guard && !SAND_IMMUNE_TYPES.some((t) => types.includes(t)) && !SAND_IMMUNE.includes(ability) && !SAND_IMMUNE.includes(toID(this.item(mon)))) {
           hurt(a, max, 1 / 16, 'Sandstorm');
         }
@@ -601,7 +640,7 @@ export class Effects {
       const item = toID(this.item(mon));
       if (item === 'leftovers') heal(a, max, 1 / 16, mon.item);
       if (item === 'blacksludge') {
-        if (this.engine.typesOf(mon.species).includes('Poison')) heal(a, max, 1 / 16, mon.item);
+        if (typesOfMon(this.engine, mon).includes('Poison')) heal(a, max, 1 / 16, mon.item);
         else if (!this.indirectImmune(mon)) hurt(a, max, 1 / 8, mon.item);
       }
     });
@@ -652,11 +691,11 @@ export class Effects {
       this.boostEntry(side, name, 'Octolock', { def: -1, spd: -1 }, { foe: true });
     });
 
-    // Salt Cure: 1/8 a turn, 1/4 for Water and Steel types.
+    // Salt Cure: Pokémon Champions halves it to 1/16 a turn, 1/8 for Water and Steel types (1/8 and 1/4 in Scarlet/Violet).
     step((a, max) => {
       if (!a.mon.saltCure || this.indirectImmune(a.mon)) return;
-      const types = this.engine.typesOf(a.mon.species);
-      hurt(a, max, types.includes('Water') || types.includes('Steel') ? 1 / 4 : 1 / 8, 'Salt Cure');
+      const types = typesOfMon(this.engine, a.mon);
+      hurt(a, max, types.includes('Water') || types.includes('Steel') ? 1 / 8 : 1 / 16, 'Salt Cure');
     });
 
     // Yawn: drowsy now, asleep at the end of the next turn.
@@ -677,6 +716,22 @@ export class Effects {
 
     step(({ side, name, mon }) => {
       if (toID(mon.ability) === 'speedboost' && !this.st.turn.entered[monKey(side, name)]) this.boostEntry(side, name, mon.ability, { spe: 1 });
+    });
+
+    // Slow Start counts down; after the fifth turn the Pokémon gets going.
+    step(({ side, name, mon }) => {
+      if (mon.slowStart <= 0) return;
+      mon.slowStart--;
+      if (mon.slowStart === 0 && toID(mon.ability) === 'slowstart') this.log.push({ type: 'effect', side, mon: name, source: mon.ability, text: 'gets its act together' });
+    });
+
+    // Flame Orb / Toxic Orb: last of all, so the new burn or poison hurts only from the next turn. Nothing happens
+    // when the holder already has a condition or can't get this one (a Fire type, Water Veil, Misty Terrain...).
+    step(({ side, name, mon }) => {
+      const status = ORB_STATUS[toID(this.item(mon))];
+      if (!status || mon.status) return;
+      const got = this.inflict(side, name, mon, status);
+      if (got.status) this.log.push({ type: 'effect', side, mon: name, source: mon.item, text: STATUS_LABEL[got.status] });
     });
 
     // Turn counters of Taunt, Encore and Disable.

@@ -1,6 +1,6 @@
 # VGC Gameplan Planner
 
-Plan VGC matchups as flowchart gameplans for Pokémon Champions (Regulation M-C). Teams are folders; each folder holds one gameplan per opponent. A gameplan starts from both teams' leads and branches turn by turn. When both teams have Stat Points (the `EVs:` lines of a Showdown paste), every turn shows the resulting damage, order, stat changes and remaining HP, calculated with the official Smogon damage calculator.
+Plan VGC matchups as flowchart gameplans for Pokémon Champions (Regulations M-C and M-D). Teams are folders; each folder holds one gameplan per opponent. A gameplan starts from both teams' leads and branches turn by turn. When both teams have Stat Points (the `EVs:` lines of a Showdown paste), every turn shows the resulting damage, order, stat changes and remaining HP, calculated with the Smogon damage calculator.
 
 **Try it at [vgcplanner.app](https://vgcplanner.app).** It's free, and works without an account.
 
@@ -23,6 +23,8 @@ Plan VGC matchups as flowchart gameplans for Pokémon Champions (Regulation M-C)
 **Sharing.** Share a gameplan with a link. Anyone who opens it sees the whole plan and can add a copy to their own gameplans, with or without an account.
 
 ![Sharing a gameplan and opening the link as a teammate](docs/media/share.webp)
+
+**Regulations.** Each team is for one regulation, and so are its gameplans: an opponent with a Pokémon or item that regulation doesn't allow is refused. Copy a team to a newer regulation and keep the old one as it was.
 
 ## Quick start
 
@@ -49,7 +51,10 @@ The app serves every icon itself from `public/sprites`, in development and in pr
 | `npm test` | Unit tests (Node's built-in runner, no extra dependencies) |
 | `npm run test:e2e` | Browser smoke test against a running build (`BASE_URL` to change host) |
 | `npm run sprites` | Copy the whole vgc-multicalc sprites folder into `public/sprites` |
-| `npm run check` | typecheck + lint + tests (what CI runs) |
+| `npm run build-calc` | Build the damage calculator from a pinned upstream commit into `vendor/` (see [Regulations](#regulations-and-the-damage-calculator)) |
+| `npm run move-effects` | Regenerate the list of move effects |
+| `npm run avatars` | Download the profile portraits again |
+| `npm run check` | typecheck + lint + tests |
 | `npm run dev:api` | The API Worker locally on :8787 (see [Accounts](#accounts-sign-in-with-discord-or-google)) |
 | `npm run db:migrate:local` | Create or update the local database tables |
 
@@ -62,6 +67,8 @@ src/
     showdown.ts          Showdown paste parser
     stats.ts             Stat Points and the Champions stat formula
     model.ts             Factories and tree helpers
+    regulation.ts        The supported regulations: dates, and the Pokémon and items each one adds
+    dex.ts               Names the team editor suggests, read from the calculator's data
     codec.ts             Validated reading/writing of stored data and export files, with size limits
     simulation/          Turn simulation (order, damage, boosts, HP carry-over) on top of the calculator
   infra/               Things that touch the outside world
@@ -75,6 +82,7 @@ src/
 server/                API Worker: sign-in and sessions (src/app.ts), account library (src/library.ts), D1 store, migrations
 tests/                 Unit tests (+ helpers/stub-calc.ts, a deterministic stand-in for the calculator)
 e2e/                   Playwright smoke test
+vendor/                The damage calculator, built by scripts/build-calc.mjs
 deploy/                nginx config and security headers
 ```
 
@@ -83,7 +91,7 @@ Dependencies point one way: `ui` → `state` → `infra`/`domain`; `domain` impo
 ## Data
 
 - **Storage:** the library is saved through a `LibraryRepository` (browser `localStorage` today). Unreadable saved data is never overwritten: a copy is kept under a backup key and the app tells you.
-- **Export/import:** JSON with `format: "vgc-gameplan-planner"` and a `version`. Imports are validated field by field and capped (teams, plans, turns, nesting depth, text length). Teams are merged by name, so an exported gameplan lands in the right folder.
+- **Export/import:** JSON with `format: "vgc-gameplan-planner"` and a `version`. Imports are validated field by field and capped (teams, plans, turns, nesting depth, text length). Teams are merged by name and regulation, so an exported gameplan lands in the right folder. Each team carries its regulation; a team saved or exported before regulations existed is Reg M-C.
 - **Compatibility:** data saved by the earlier single-file version is picked up automatically when this app runs on the same origin. Browsers keep storage per origin (a `file://` copy and a server are different origins), so in that case use **Export all** in the old version and **Import JSON** here.
 
 ## Turn results
@@ -105,6 +113,8 @@ Each branch keeps a full battle state (HP, held item, stat stages, condition, fi
 **Chance results.** Accuracy, critical hits and chance effects are not rolled: each move's "Chance results" (in the turn editor) says what happened instead. Per target: a miss, a critical hit, a chance effect (flinch, burn, paralysis, freeze, confusion, a stat drop) and the HP left afterwards; before moving: fully paralysed, still asleep, frozen (in Champions a frozen Pokémon has a 25% chance to thaw each turn and always thaws on its third turn frozen; without a chance result it stays frozen until then), hurt itself in confusion, flinched, or woke up / thawed; the hit count of multi-hit moves; a lucky second Protect. Without them, moves hit, never crit, sleep lasts one turn and nothing else happens by chance. Anything specific to Champions balance changes that the calculator doesn't know isn't modeled. HP uses the average damage roll (the range is shown next to it) unless a turn records it.
 
 ## Branches from replays
+
+The replay must be from the regulation the gameplan is for, when its format names one.
 
 **Add branch from replay** (top bar of a gameplan) takes a Pokémon Showdown replay link (private ones too, with the full link ending in `pw`) and adds what happened as a branch. Both teams must be exactly the gameplan's: the same six Pokémon and, from the open team sheets, the same items, abilities and moves (a different nature is only a warning); otherwise nothing is added and the differences are listed. The branch goes into the tab with the same leads and backs, or a new tab named after the players (tick the box to always use a new tab), which then opens. Every turn records what the replay shows: switches, Mega Evolution, moves and targets, pivots, the chance results, the order things happened in and each Pokémon's HP (the replay's percentages replace the average rolls, so later turns start from what really happened). A Pokémon that fainted before acting, or couldn't move, gets a move marked "not shown in the replay". Importing the same replay again adds nothing; the toast offers Undo. The browser reads the replay straight from Showdown (no cookies, nothing through our server).
 
@@ -130,7 +140,7 @@ Accounts are optional: without the API the app works on this device only, and th
 
 **How the library syncs.** Signed in, the app loads the whole library in one request and from then on sends only what changed: one small request per edited team or gameplan (about 1.5 s after you stop typing), plus deletions. The sidebar shows "Saving…" / "All changes saved". Damage and turn results are never stored; the browser recomputes them. Each record has a version, so if the same gameplan is edited on two devices, the later save is refused with a message to reload instead of overwriting the other. Signed out, the app uses this device's own library; on the first sign-in from a device that has gameplans, it offers once to add them to the account (merged like an import).
 
-**Share links.** **Share** (top bar of a gameplan, or its ⋯ menu) creates a read-only link, `<APP_URL>/?share=<token>`, with a 256-bit random token. It shows the gameplan as it is now (all tabs, plus its team's name and paste) and the owner's display name, never ids. Opening it signed in (not as the owner) offers to add a copy to your gameplans; signed out, you can save it on this device or sign in first (the link is remembered through sign-in). The copy gets new ids; it joins your team of the same name only if the paste matches, otherwise it gets its own team "Name (from Owner)". **Stop sharing**, or deleting the gameplan or its team, makes the link stop working.
+**Share links.** **Share** (top bar of a gameplan, or its ⋯ menu) creates a read-only link, `<APP_URL>/?share=<token>`, with a 256-bit random token. It shows the gameplan as it is now (all tabs, plus its team's name and paste) and the owner's display name, never ids. Opening it signed in (not as the owner) offers to add a copy to your gameplans; signed out, you can save it on this device or sign in first (the link is remembered through sign-in). The copy gets new ids; it joins your team of the same name and regulation only if the paste matches, otherwise it gets its own team "Name (from Owner)". **Stop sharing**, or deleting the gameplan or its team, makes the link stop working.
 
 **Profile pictures.** Every account has one of 1,025 Pokémon portraits (`public/avatars/<Name>.png`, one per National Dex number). A random one is picked when the account is created and stored with it, so it's the same everywhere you sign in; **Change profile picture** in the account menu picks another (searchable by name or number). The server only accepts names from `src/domain/avatars.ts`. The portraits come from the [PMD Sprite Repository](https://github.com/PMDCollab/SpriteCollab) under **CC BY-NC 4.0** (non-commercial use, with credit): the artists are listed in `public/avatars/CREDITS.md`. `npm run avatars` downloads them again and regenerates the list and credits.
 
@@ -164,16 +174,20 @@ npm run deploy                                              # checks the sprites
 
 The site is served at **https://vgcplanner.app** (`routes` in `wrangler.toml`; the domain is on the same Cloudflare account, which creates its DNS record and certificate). The `workers.dev` address and per-version preview URLs are off, so there is one address for sign-ins and share links. The Worker uses whatever address it is served from, so no URL needs configuring. To turn on sign-in, register `<site>/api/auth/discord/callback` and `<site>/api/auth/google/callback` with the providers and store the credentials as secrets: `npx wrangler secret put DISCORD_CLIENT_ID` (and `DISCORD_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`). Each sign-in button appears once its credentials are set. Security headers and caching come from `public/_headers`. Never set `DEV_LOGIN` in production; the Worker also refuses it on non-local addresses.
 
-## Status of this repository (read before first use)
+## Regulations and the damage calculator
 
-Checked in the environment where this was written: strict type-check of the app, 42 unit tests, and a Chromium run of the real UI under the strict CSP using a stand-in calculator.
+**Regulations** are listed in [`src/domain/regulation.ts`](src/domain/regulation.ts), oldest first. Each one allows everything the one before it did, plus the Pokémon and items in its `added` list. The calculator's data covers the newest, so an older regulation is that data minus what came later. The battle rules are the same for all of them. New teams start on the newest regulation whose first day has come.
 
-**Not run there (no network or tools):** `npm install`, `vite build`, ESLint, Prettier, `docker build`, the CI workflow, and the real `@smogon/calc`. In particular:
+**The calculator** (`@smogon/calc`) is built from a pinned commit of [smogon/damage-calc](https://github.com/smogon/damage-calc), because the npm releases can lag behind a new regulation. The built package is in `vendor/`, so `npm install` needs nothing extra. At runtime the app checks that it has a Champions mode and shows a banner if not.
 
-- `@smogon/calc` is pinned to `^0.12.0`, the version a Champions calculator site documents as containing Champions support. If `npm install` can't find it, check `npm view @smogon/calc versions`. At runtime the app verifies that the loaded build has a Champions mode (generation 0, checked through its stat formula) and shows a banner if not; stats are always computed by this app, so they stay correct either way.
-- Some builds of the calculator applied a slightly different stat-stage table in Champions (rounding-level differences). Prefer a recent version.
-- Item sprite file names (`items/`) are lowercase and hyphenated (`choice-scarf.webp`); Pokémon files keep Showdown spelling, including spaces (`Mr. Mime.webp`). Missing icons simply don't show.
-- Run `npm run format` once, then `npm run check`; the code was written to Prettier's conventions but not run through it.
+**To support a new regulation:**
+
+1. **Calculator.** Set `COMMIT` in `scripts/build-calc.mjs` to an upstream commit that has the new data, run `npm run build-calc`, point `@smogon/calc` in `package.json` at the file it prints, and run `npm install`. If an npm release already has the data, use that instead and delete `vendor/`.
+2. **Regulation.** In `src/domain/regulation.ts`, add its id to `RegulationId` and an entry to `REGULATIONS`: name, dates, and every Pokémon (each form and Mega) and item it adds, spelled as the calculator does. `npm test` fails on a name the calculator doesn't have. A regulation that takes something away isn't supported yet: `added` only adds.
+3. **Abilities.** Compare the new Megas' abilities with Serebii; the calculator has had some wrong. Corrections go in `ABILITY_FIXES` in `src/domain/dex.ts`.
+4. **Moves and mechanics.** Run `npm run move-effects`, and add any new ability, item or move effect to `src/domain/simulation/` with a test in `tests/mechanics.test.ts`.
+5. **Pictures.** Run `npm run sprites`. If a sprite's file name differs from the calculator's name, map it in `src/config.ts`.
+6. **News.** Optionally add an entry to `src/domain/news.ts`, with its animation in `src/ui/welcome-previews.ts`.
 
 ## License
 

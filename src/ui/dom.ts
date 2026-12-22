@@ -18,9 +18,10 @@ export function must<T extends HTMLElement = HTMLElement>(selector: string, root
 }
 
 /**
- * Sets widths from `data-w="42"` (percent). Done in script rather than with `style="..."` attributes,
+ * Sets widths from `data-w="42"` and left positions from `data-x="42"` (percent). Done in script rather than with `style="..."` attributes,
  * which a strict Content-Security-Policy would block.
  */
 export function applyDynamicStyles(root: ParentNode): void {
   root.querySelectorAll<HTMLElement>('[data-w]').forEach((el) => { el.style.width = `${el.dataset.w ?? 0}%`; });
+  root.querySelectorAll<HTMLElement>('[data-x]').forEach((el) => { el.style.left = `${el.dataset.x ?? 0}%`; });
 }

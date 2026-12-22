@@ -17,7 +17,7 @@ function setup() {
     const sid = res.headers.getSetCookie()[0]!.split(';')[0]!;
     const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = { Origin: APP }) =>
       handleApi(new Request(`${APP}${path}`, { method, headers: { Cookie: sid, ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }), deps);
-    return { call, library: async () => (await call('GET', '/api/library')).json() as Promise<{ teams: { id: string; name: string; version: number; plans: { id: string; name: string; version: number; tabs: { children: { title: string }[] }[] }[] }[] }> };
+    return { call, library: async () => (await call('GET', '/api/library')).json() as Promise<{ teams: { id: string; name: string; regulation?: string; version: number; plans: { id: string; name: string; version: number; tabs: { children: { title: string }[] }[] }[] }[] }> };
   };
   return { store, deps, as };
 }
@@ -43,6 +43,23 @@ test('the library needs a session; teams and gameplans round-trip in order with 
   assert.equal(lib.teams[0]!.plans[0]!.name, 'vs Sun');
   assert.equal(lib.teams[0]!.plans[0]!.tabs[0]!.children[0]!.title, 'T1');
   assert.equal(lib.teams[0]!.plans[0]!.version, 1);
+});
+
+test('a team keeps its regulation on the server', async () => {
+  const ash = await setup().as('Ash');
+  await ash.call('PUT', '/api/teams/t-1', { baseVersion: 0, position: 0, name: 'Sun', paste: '', regulation: 'MD' });
+  await ash.call('PUT', '/api/teams/t-2', { baseVersion: 0, position: 1, name: 'Old', paste: '' });
+  assert.deepEqual((await ash.library()).teams.map((t) => t.regulation), ['MD', 'MC']);
+});
+
+test('a save from a tab older than regulations keeps the regulation the team has', async () => {
+  const ash = await setup().as('Ash');
+  await ash.call('PUT', '/api/teams/t-1', { baseVersion: 0, position: 0, name: 'Sun', paste: '', regulation: 'MD' });
+  assert.deepEqual(await (await ash.call('PUT', '/api/teams/t-1', { baseVersion: 1, position: 0, name: 'Sun 2', paste: '' })).json(), { version: 2 });
+  const [team] = (await ash.library()).teams;
+  assert.deepEqual([team?.name, team?.regulation], ['Sun 2', 'MD']);
+  await ash.call('PUT', '/api/teams/t-1', { baseVersion: 2, position: 0, name: 'Sun 2', paste: '', regulation: 'MC' });
+  assert.equal((await ash.library()).teams[0]?.regulation, 'MC', 'a regulation that is sent still changes it');
 });
 
 test('a write based on an old version is refused with the current version', async () => {

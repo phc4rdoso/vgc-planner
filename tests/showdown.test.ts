@@ -61,8 +61,8 @@ test('isMega recognises Mega forms only', () => {
   assert.ok(!isMega(''));
 });
 
-test('teamWarnings flags too many megas and oversized teams', () => {
-  assert.equal(teamWarnings(parseShowdown('A-Mega\n\nB-Mega\n\nC-Mega')).length, 1);
+test('teamWarnings flags oversized teams, and any number of megas is fine', () => {
+  assert.equal(teamWarnings(parseShowdown('A-Mega\n\nB-Mega\n\nC-Mega')).length, 0);
   assert.equal(teamWarnings(parseShowdown('A\n\nB\n\nC\n\nD\n\nE\n\nF\n\nG')).length, 1);
   assert.equal(teamWarnings(parseShowdown('A-Mega\n\nB')).length, 0);
 });

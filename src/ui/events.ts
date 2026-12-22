@@ -2,7 +2,7 @@ import { config } from '../config.ts';
 import { DataError } from '../domain/codec.ts';
 import type { ActionKind, Side, SlotKind, LineColor } from '../domain/types.ts';
 import { simService, store } from '../state/instance.ts';
-import { addNode, copyNode, addTab, selectTab, startRenameTab, tabMenu, createPlan, createTeam, deleteNode, deletePlan, deleteTeam, duplicatePlan, editPaste, loadImportFile, pickSlot, renameTeam, showExport, showImport } from './actions.ts';
+import { addNode, copyNode, addTab, selectTab, startRenameTab, tabMenu, copyTeamItems, createPlan, createTeam, deleteNode, deletePlan, deleteTeam, duplicatePlan, editPaste, loadImportFile, pickSlot, renameTeam, showExport, showImport } from './actions.ts';
 import { accountMenu, openSignIn, signInWith } from './account.ts';
 import { openPalettePicker } from './theme.ts';
 import { requestRender } from './bus.ts';
@@ -32,7 +32,7 @@ export function reportError(error: unknown): void {
 
 function selectTeam(teamId: string, planId: string | null): void {
   Object.assign(store.ui, { teamId, planId, tabId: null, selectedNode: null });
-  store.ui.open[teamId] = true;
+  store.reveal(teamId);
   store.persist();
   requestRender();
 }
@@ -107,6 +107,14 @@ async function handleClick(el: HTMLElement, e: MouseEvent): Promise<void> {
       store.persist();
       renderNav();
       return;
+    case 'toggle-reg': {
+      const key = `reg:${d.reg ?? ''}`;
+      store.ui.open[key] = store.ui.open[key] === false;
+      store.persist();
+      renderNav();
+      document.querySelector<HTMLElement>(`.reg-head[data-reg="${d.reg ?? ''}"]`)?.focus();
+      return;
+    }
     case 'open-team': selectTeam(team, null); return;
     case 'open-plan':
       e.stopPropagation();
@@ -118,6 +126,7 @@ async function handleClick(el: HTMLElement, e: MouseEvent): Promise<void> {
       openMenu(el, [
         { label: 'Rename', run: () => void renameTeam(team) },
         { label: 'New gameplan', run: () => void createPlan(team) },
+        ...copyTeamItems(team),
         { label: 'Export team', run: () => void showExport({ type: 'team', teamId: team }) },
         '-',
         { label: 'Delete', cls: 'danger', run: () => void deleteTeam(team) },

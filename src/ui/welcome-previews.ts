@@ -3,6 +3,7 @@
  * always look like the current UI, in light and dark mode. The content is a sample matchup: "Floette Balance"
  * against "Eric Rios". They are decorative: inert, hidden from screen readers (each step's text says the same).
  */
+import { regulationOf } from '../domain/regulation.ts';
 import { esc } from './dom.ts';
 import { itemIcon, monIcon } from './icons.ts';
 import { ICON_CHEVRON, ICON_COPY } from './views/result-card.ts';
@@ -81,6 +82,12 @@ const ICON_CURSOR = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden
 const steps = (values: readonly [string, string, string, string]): string =>
   `<span class="pv-swap">${values.map((v, i) => `<span class="pv-te-s${i}">${esc(v)}</span>`).join('')}</span>`;
 
+/** Some of the Pokémon Regulation M-D adds, with the name to show: the Megas first. */
+const MD_MONS = [
+  ['Heatran-Mega', 'Mega Heatran'], ['Tatsugiri-Curly-Mega', 'Mega Tatsugiri'], ['Latios-Mega', 'Mega Latios'], ['Latias-Mega', 'Mega Latias'],
+  ['Flamigo', 'Flamigo'], ['Dondozo', 'Dondozo'], ['Regieleki', 'Regieleki'], ['Flygon', 'Flygon'],
+] as const;
+
 /** Pictures for the "What's new" box (news.ts); each one loops a short animation of the feature. */
 export const NEWS_PREVIEWS = {
   /** The pointer presses a turn card's copy button and the copy slides in right beside it. */
@@ -128,5 +135,14 @@ export const NEWS_PREVIEWS = {
         <span class="pv-track"><span class="pv-fill"></span><span class="pv-thumb"><span class="pv-cursor pv-te-cur2">${ICON_CURSOR}</span></span></span>
         <span class="sp-final">${steps(['192', '196', '201', '205'])}</span></div>
     </div>
+  </div>`,
+
+  /**
+   * A team's regulation goes from M-C to M-D: the pointer presses the regulation list, its name changes, and some of
+   * the Pokémon M-D adds pop in one after the other.
+   */
+  regulationMD: `<div class="pv-md">
+    <div class="pv-md-pick"><span class="pv-swap"><span class="pv-md-old">${esc(regulationOf('MC').label)}</span><span class="pv-md-new">${esc(regulationOf('MD').label)}</span></span>${ICON_CHEVRON}<span class="pv-cursor">${ICON_CURSOR}</span></div>
+    <div class="pv-md-grid">${MD_MONS.map(([mon, name], i) => `<div class="pv-md-mon pv-md-m${i}">${monIcon(mon)}<span>${esc(name)}</span></div>`).join('')}</div>
   </div>`,
 } as const;

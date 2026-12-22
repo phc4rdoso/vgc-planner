@@ -26,6 +26,10 @@ const LOOKS: Record<NewsId, Pick<Step, 'icon' | 'preview'>> = {
     icon: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
     preview: NEWS_PREVIEWS.teamEditor,
   },
+  4: {
+    icon: svg('<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>'),
+    preview: NEWS_PREVIEWS.regulationMD,
+  },
 };
 
 /** At most this many items at once (someone back after a long time sees only the latest). */

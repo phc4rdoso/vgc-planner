@@ -6,7 +6,8 @@
  */
 import { newId } from './ids.ts';
 import { emptySelection, newNode, newTab } from './model.ts';
-import { REGULATION } from './regulation.ts';
+import type { RegulationId } from './regulation.ts';
+import { isRegulationId, LEGACY_REGULATION, regulationOf } from './regulation.ts';
 import { parseShowdown } from './showdown.ts';
 import type { ActionKind, ActionOutcome, ChanceEffect, FlowNode, Library, Plan, PlanTab, Side, SideSelection, TargetOutcome, Team, TurnAction, LineColor, PlanLine } from './types.ts';
 import { SIDES, SLOT_KINDS, LINE_COLORS } from './types.ts';
@@ -216,12 +217,16 @@ function readPlan(raw: unknown, path: string, keepIds: boolean, flowKey: 'childr
   };
 }
 
-function readTeam(raw: unknown, path: string, keepIds: boolean, planKey: 'plans', flowKey: 'children' | 'flow'): Team {
+/** A team's regulation: its own, else the one a whole export file names, else Reg M-C (saved before teams had one). */
+const readRegulation = (v: unknown, fallback: RegulationId = LEGACY_REGULATION): RegulationId => (isRegulationId(v) ? v : fallback);
+
+function readTeam(raw: unknown, path: string, keepIds: boolean, planKey: 'plans', flowKey: 'children' | 'flow', fileRegulation?: RegulationId): Team {
   const o = asObj(raw, path);
   return {
     id: keepIds && typeof o.id === 'string' && o.id ? o.id : newId(),
     name: asStr(o.name, `${path}.name`, LIMITS.nameLength) || 'Imported team',
     paste: asStr(o.paste, `${path}.paste`),
+    regulation: readRegulation(o.regulation, fileRegulation),
     plans: asArr(o[planKey], `${path}.plans`, LIMITS.plansPerTeam).map((p, i) => readPlan(p, `${path}.plans[${i}]`, keepIds, flowKey)),
   };
 }
@@ -229,9 +234,9 @@ function readTeam(raw: unknown, path: string, keepIds: boolean, planKey: 'plans'
 /* ------------------------ single records (account API) ------------------------ */
 
 /** A team's own fields (its gameplans are stored separately), validated. */
-export function readTeamFields(raw: unknown): Pick<Team, 'name' | 'paste'> {
+export function readTeamFields(raw: unknown): Pick<Team, 'name' | 'paste' | 'regulation'> {
   const o = asObj(raw, 'team');
-  return { name: asStr(o.name, 'team.name', LIMITS.nameLength) || 'Imported team', paste: asStr(o.paste, 'team.paste') };
+  return { name: asStr(o.name, 'team.name', LIMITS.nameLength) || 'Imported team', paste: asStr(o.paste, 'team.paste'), regulation: readRegulation(o.regulation) };
 }
 
 /** One gameplan with its tabs and turns, validated and capped like an import; `id` and the turn/tab ids are kept. */
@@ -266,6 +271,7 @@ export interface ExportedPlan { name: string; opponent: { name: string; paste: s
 export interface ExportedTeam {
   name: string;
   paste: string;
+  regulation: RegulationId;
   /** Read-only summary for people and other tools; ignored on import (the paste is the source of truth). */
   pokemon: { species: string; item: string; ability: string; moves: string[] }[];
   plans: ExportedPlan[];
@@ -273,7 +279,6 @@ export interface ExportedTeam {
 export interface ExportFile {
   format: typeof EXPORT_FORMAT;
   version: number;
-  regulation: string;
   exportedAt: string;
   teams: ExportedTeam[];
 }
@@ -290,6 +295,7 @@ function exportTeam(team: Team, onlyPlanId?: string): ExportedTeam {
   return {
     name: team.name,
     paste: team.paste,
+    regulation: team.regulation,
     pokemon: parseShowdown(team.paste).map((m) => ({ species: m.species, item: m.item, ability: m.ability, moves: m.moves })),
     plans: team.plans
       .filter((p) => !onlyPlanId || p.id === onlyPlanId)
@@ -308,12 +314,12 @@ export function buildExport(library: Library, scope: ExportScope, now: Date = ne
     if (!team) throw new DataError('That team no longer exists.');
     teams = [exportTeam(team, scope.type === 'plan' ? scope.planId : undefined)];
   }
-  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, regulation: REGULATION.id, exportedAt: now.toISOString(), teams };
+  return { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), teams };
 }
 
 export interface ParsedExport {
   teams: Team[];
-  /** Set when the file is for a different regulation than this tool supports. */
+  /** Set when the file names a regulation this tool doesn't know (its teams then get Reg M-C). */
   regulationWarning: string | null;
 }
 
@@ -323,10 +329,12 @@ export function readExport(raw: unknown): ParsedExport {
   if (o.format !== EXPORT_FORMAT) throw new DataError(`Unrecognized file: expected format "${EXPORT_FORMAT}".`);
   if (typeof o.version === 'number' && o.version > EXPORT_VERSION) throw new DataError('This file was made by a newer version of the app.');
   if (!Array.isArray(o.teams)) throw new DataError('Missing "teams" list.');
-  const teams = asArr(o.teams, 'teams', LIMITS.teams).map((t, i) => readTeam(t, `teams[${i}]`, false, 'plans', 'flow'));
-  const regulationWarning = typeof o.regulation === 'string' && o.regulation && o.regulation !== REGULATION.id
-    ? `file is for regulation ${o.regulation}, this tool supports ${REGULATION.id}`
-    : null;
+  // Files from before teams had their own regulation name one for the whole file.
+  const fileRegulation = readRegulation(o.regulation);
+  const teams = asArr(o.teams, 'teams', LIMITS.teams).map((t, i) => readTeam(t, `teams[${i}]`, false, 'plans', 'flow', fileRegulation));
+  const named = [o.regulation, ...asArr(o.teams, 'teams', LIMITS.teams).map((t) => (isObj(t) ? t.regulation : undefined))]
+    .filter((r): r is string => typeof r === 'string' && r !== '' && !isRegulationId(r));
+  const regulationWarning = named.length ? `regulation ${[...new Set(named)].join(', ')} isn't supported; those teams are set to ${regulationOf(LEGACY_REGULATION).label}` : null;
   return { teams, regulationWarning };
 }
 
@@ -338,13 +346,16 @@ export interface ImportSummary {
   focus: { teamId: string; planId: string | null } | null;
 }
 
-/** Merges parsed teams into the library. A team with the same name (case-insensitive) receives the plans. */
+/**
+ * Merges parsed teams into the library. A team with the same name (case-insensitive) and regulation receives the
+ * plans; one with the same name in another regulation doesn't, since a gameplan stays in its team's regulation.
+ */
 export function mergeImport(library: Library, parsed: ParsedExport): ImportSummary {
   let newTeams = 0;
   let plans = 0;
   let focus: ImportSummary['focus'] = null;
   for (const incoming of parsed.teams) {
-    let team = library.teams.find((t) => t.name.trim().toLowerCase() === incoming.name.trim().toLowerCase());
+    let team = library.teams.find((t) => t.name.trim().toLowerCase() === incoming.name.trim().toLowerCase() && t.regulation === incoming.regulation);
     if (!team) {
       team = { ...incoming, plans: [] };
       library.teams.push(team);

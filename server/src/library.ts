@@ -4,7 +4,7 @@
  *
  * Routes (all need a session; the caller has already checked the Origin of PUT/DELETE):
  *   GET    /api/library      everything, in order
- *   PUT    /api/teams/:id    { baseVersion, position, name, paste }
+ *   PUT    /api/teams/:id    { baseVersion, position, name, paste, regulation }
  *   DELETE /api/teams/:id    also deletes its gameplans
  *   PUT    /api/plans/:id    { baseVersion, position, teamId, name, opponent, tabs }
  *   DELETE /api/plans/:id
@@ -90,6 +90,12 @@ export async function handleLibrary(req: Request, path: string, userId: string, 
   const baseVersion = intField(body, 'baseVersion', Number.MAX_SAFE_INTEGER);
   const position = intField(body, 'position', 100_000);
   if (baseVersion === null || position === null) return json({ error: 'baseVersion and position must be whole numbers' }, 400);
+
+  // A tab still running the app from before teams had a regulation doesn't send one: the team keeps what it has.
+  if (kind === 'teams' && body.regulation === undefined && baseVersion > 0) {
+    const stored = (await store.loadLibrary(userId)).teams.find((t) => t.id === id);
+    if (stored) body.regulation = (JSON.parse(stored.data) as { regulation?: unknown }).regulation;
+  }
 
   let data: string;
   try {

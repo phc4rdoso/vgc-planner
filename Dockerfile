@@ -4,6 +4,8 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
+# The damage calculator is installed from a file built from upstream (npm run build-calc).
+COPY vendor ./vendor
 # `npm ci` when a lockfile is committed (recommended), otherwise a normal install.
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY . .

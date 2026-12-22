@@ -1,4 +1,4 @@
-import { buildDex } from '../dex.ts';
+import { ABILITY_FIXES, buildDex } from '../dex.ts';
 import type { Dex } from '../dex.ts';
 import { MOVE_PRIORITY } from '../move-effects.ts';
 import { toID } from '../strings.ts';
@@ -59,13 +59,13 @@ export interface CalcEngine {
   baseStats(species: string): StatTable | null;
   /** The species' types, e.g. ["Fire", "Dark"]; empty when unknown. */
   typesOf(species: string): string[];
-  /** The ability the calculator gives the species by default (a Mega's only ability, a base form's first one); '' when unknown. */
+  /** The ability the species has by default (a Mega's only ability, a base form's first one; see ABILITY_FIXES); '' when unknown. */
   defaultAbility(species: string): string;
   moveInfo(name: string): MoveInfo;
   megaOf(species: string, item: string): string | null;
   isBerry(item: string): boolean;
   /** Type effectiveness of a move type against a species (1 when unknown). */
-  effectiveness(moveType: string, species: string): number;
+  effectiveness(moveType: string, species: string, types?: readonly string[]): number;
   /** The 16 damage rolls (summed across hits for multi-hit moves), plus the side effects the calculator knows. */
   damage(attacker: MonState, defender: MonState, moveName: string, field: FieldOptions, opts?: HitOptions): HitCalc;
 }
@@ -123,6 +123,8 @@ export function createEngine(lib: CalcLib): CalcEngine {
     if (mon.status) options.status = mon.status;
     // The current form's ability: the base form's until Mega Evolution, then the Mega's.
     if (mon.ability) options.ability = mon.ability;
+    // Color Change: the type it took from the last attack.
+    if (mon.types) options.overrides = { types: mon.types };
     const p = new lib.Pokemon(generation, mon.species, options);
     const stats = statsOf(mon);
     p.rawStats = { ...stats };
@@ -150,6 +152,8 @@ export function createEngine(lib: CalcLib): CalcEngine {
       return typeCache.get(species) ?? [];
     },
     defaultAbility(species) {
+      const fixed = ABILITY_FIXES[species]?.[0];
+      if (fixed) return fixed;
       try { return String(new lib.Pokemon(generation, species, { level: 50 }).ability ?? ''); }
       catch { return ''; }
     },
@@ -182,10 +186,10 @@ export function createEngine(lib: CalcLib): CalcEngine {
         return null;
       } catch { return null; }
     },
-    effectiveness(moveType, species) {
+    effectiveness(moveType, species, types) {
       const chart = generation.types?.get(toID(moveType))?.effectiveness;
       if (!chart) return 1;
-      return this.typesOf(species).reduce((m, t) => m * (chart[t] ?? 1), 1);
+      return (types ?? this.typesOf(species)).reduce((m, t) => m * (chart[t] ?? 1), 1);
     },
     isBerry(item) {
       if (!item) return false;

@@ -108,6 +108,23 @@ export interface MonState {
   confused: number;
   /** Transform / Imposter: the form to go back to when it switches out. */
   transformedFrom: { species: string; ability: string; stats: StatTable | null } | null;
+  /**
+   * Commander, on a Tatsugiri: the ally Dondozo it is inside. Pokémon Champions treats it as off the field: it has no
+   * action, can't be targeted (a foe's move aimed at it goes to Dondozo) and isn't anyone's partner. It still takes
+   * end-of-turn damage and Intimidate. It comes back out when that Dondozo faints.
+   */
+  commanding: string | null;
+  /**
+   * Commander, on a Dondozo: the Tatsugiri inside it (kept after that Tatsugiri faints, as in the games). While set,
+   * Dondozo can't switch out or be forced out, no other Tatsugiri can go in, and Order Up raises a stat by its form.
+   */
+  commanded: string | null;
+  /** Color Change: the type it took from the last attack that hit it (null: the species' own types). Ends on switching out. */
+  types: string[] | null;
+  /** Slow Start: turns left with Attack and Speed halved (0 when it isn't slowed). Restarts each time it comes in. */
+  slowStart: number;
+  /** Battle Bond: already raised its stats this battle (once per battle, even across switches). */
+  bondUsed: boolean;
 }
 
 export interface Hazards { rocks: boolean; spikes: number; tspikes: number; web: boolean }
@@ -290,6 +307,15 @@ export function applyBoost(mon: MonState, stat: BoostKey, delta: number): number
 export const aliveActive = (st: BattleState, side: Side): string[] =>
   st.active[side].filter((n) => st.mons[side][n] !== undefined && !st.mons[side][n]!.fainted);
 
+/**
+ * The Pokémon in play on a side: on the field, standing, and not inside a Dondozo (Commander). These are the ones
+ * that act, can be targeted and count as partners; {@link aliveActive} also has a Tatsugiri inside a Dondozo.
+ */
+/** A Pokémon's types now: the species' own, or what Color Change made it. */
+export const typesOfMon = (engine: { typesOf(species: string): string[] }, mon: MonState): string[] => mon.types ?? engine.typesOf(mon.species);
+
+export const inPlay = (st: BattleState, side: Side): string[] => aliveActive(st, side).filter((n) => !st.mons[side][n]!.commanding);
+
 /** Pokémon that could come in now: those brought (lead and back picks) that are neither active nor fainted. Empty if no backs were picked. */
 export function bench(st: BattleState, side: Side): string[] {
   return st.party[side].filter((n) => !st.active[side].includes(n) && st.mons[side][n] !== undefined && !st.mons[side][n]!.fainted);
@@ -311,7 +337,7 @@ export const nextActions = (st: BattleState): TurnAction[] => syncTurnActions(st
 const blankAction = (side: Side, mon = ''): TurnAction => ({ side, mon, kind: 'move', move: '', target: '' });
 
 /**
- * The actions a turn should have, given the state it starts from: one for each Pokémon on the field (keeping what
+ * The actions a turn should have, given the state it starts from: one for each Pokémon in play (keeping what
  * was already entered for it), plus one for each fainted slot that can be refilled, whose Pokémon is picked from the
  * bench. Actions for anyone else (benched, fainted, not brought) are dropped. Returns the same objects where it can,
  * so edits in progress are kept.
@@ -322,7 +348,8 @@ export function syncTurnActions(st: BattleState, actions: readonly TurnAction[])
     const own = actions.filter((a) => a.side === side);
     const taken = new Set<TurnAction>();
     for (const name of st.active[side]) {
-      if (!st.mons[side][name] || st.mons[side][name]!.fainted) continue;
+      // Fainted Pokémon get a replacement below; a Tatsugiri inside a Dondozo (Commander) has no action.
+      if (!st.mons[side][name] || st.mons[side][name]!.fainted || st.mons[side][name]!.commanding) continue;
       const a = own.find((x) => x.mon === name && !taken.has(x)) ?? blankAction(side, name);
       taken.add(a);
       out.push(a);
@@ -351,7 +378,8 @@ export function fieldAfterReplacements(st: BattleState, actions: readonly TurnAc
     let next = 0;
     out[side] = st.active[side]
       .map((n) => (st.mons[side][n]?.fainted ? (comingIn[next++] ?? null) : n))
-      .filter((n): n is string => n !== null);
+      // A Tatsugiri inside a Dondozo can't be targeted (Commander).
+      .filter((n): n is string => n !== null && !st.mons[side][n]?.commanding);
   }
   return out;
 }
@@ -377,6 +405,7 @@ export function effSpeed(st: BattleState, side: Side, mon: MonState): number {
   if (item === 'choicescarf') speed = Math.floor(speed * 1.5);
   if (item === 'ironball') speed = Math.floor(speed / 2);
   if (mon.unburden && !mon.item) speed *= 2;
+  if (mon.slowStart > 0 && ability === 'slowstart') speed = Math.floor(speed / 2);
   const fast = SPEED_WEATHER[ability];
   const umbrella = item === 'utilityumbrella';
   if (fast && ((fast.weather && st.field.weather === fast.weather && !(umbrella && (fast.weather === 'Rain' || fast.weather === 'Sun'))) || (fast.terrain && st.field.terrain === fast.terrain))) speed *= 2;
@@ -439,6 +468,7 @@ export function initState(engine: CalcEngine, plan: Pick<PlanTab, 'selection'>, 
         charging: null, recharging: null, activeTurns: 0, moveActions: 0, timesHit: 0, lastFailed: false, protectStreak: false,
         lastMove: '', lastTarget: '', choiceLock: null, encore: null, disable: null, taunt: 0, imprison: false, sub: 0, yawn: 0, perish: null,
         seeded: null, saltCure: false, bound: null, trapped: null, destinyBond: false, boosted: null, flashFire: false, charge: false, disguiseBroken: false, transformedFrom: null, confused: 0,
+        commanding: null, commanded: null, types: null, slowStart: 0, bondUsed: false,
       };
       refreshStats(engine, mon);
       st.mons[side][set.species] = mon;

@@ -1,7 +1,7 @@
-import { cleanSelections, countPlanTurns, oppMons, teamMons } from '../../domain/model.ts';
+import { cleanSelections, countPlanTurns, oppMons, regulationChangeBlockers, teamMons } from '../../domain/model.ts';
 import { applyRenames, describeUses, planImpact } from '../../domain/plan-refs.ts';
 import type { PlanImpact } from '../../domain/plan-refs.ts';
-import { REGULATION } from '../../domain/regulation.ts';
+import { isRegulationId, REGULATIONS, regulationOf, speciesAllowed } from '../../domain/regulation.ts';
 import { parseShowdown, teamWarnings } from '../../domain/showdown.ts';
 import { search } from '../../domain/dex.ts';
 import { spreadText, statPoints } from '../../domain/stats.ts';
@@ -200,6 +200,38 @@ function installUndoKey(): void {
   });
 }
 
+/** The team's regulation, as a list to change it. Its gameplans are played in the same regulation. */
+function regulationPicker(team: Team): string {
+  const options = REGULATIONS.map((r) => `<option value="${r.id}"${r.id === team.regulation ? ' selected' : ''}>${esc(r.label)}</option>`).join('');
+  return `<select class="field sm reg-pick" id="team-reg" aria-label="Regulation" title="The regulation this team and its gameplans are for">${options}</select>`;
+}
+
+/**
+ * Moves the team to another regulation, unless one of its gameplans has an opponent that regulation doesn't allow
+ * (a gameplan never mixes regulations): then nothing changes and the dialog says which.
+ */
+function changeRegulation(team: Team, select: HTMLSelectElement): void {
+  const to = select.value;
+  if (!isRegulationId(to) || to === team.regulation) return;
+  const blockers = regulationChangeBlockers(team, to);
+  if (blockers.length) {
+    select.value = team.regulation;
+    void modal({
+      title: `Can't move to ${regulationOf(to).label}`,
+      desc: `A gameplan is played in its team's regulation. These opponents have Pokémon or items ${regulationOf(to).label} doesn't allow; change them first.`,
+      body: `<ul class="reg-blockers">${blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`,
+      actions: [{ label: 'OK', cls: 'primary', value: null }],
+    });
+    return;
+  }
+  team.regulation = to;
+  store.reveal(team.id);
+  store.persist();
+  requestRender();
+  renderNav();
+  toast(`${team.name} is now a ${regulationOf(to).label} team`);
+}
+
 export function renderTeamView(main: HTMLElement, team: Team): void {
   installUndoKey();
   // Redrawing the same team (an edit, opening the editor) keeps the page where it was scrolled.
@@ -208,22 +240,24 @@ export function renderTeamView(main: HTMLElement, team: Team): void {
   const mons = teamMons(team);
   if (view.editing !== null && !mons[view.editing]) view.editing = null;
   const editing = view.editing;
-  const issues = teamIssues(mons, simService.dex());
-  const tooMany = mons.length > REGULATION.teamSize ? `<div class="warn">This team has ${mons.length} Pokémon; a team has at most ${REGULATION.teamSize}.</div>` : '';
+  const regulation = regulationOf(team.regulation);
+  const issues = teamIssues(mons, simService.dex(), regulation);
+  const tooMany = mons.length > regulation.teamSize ? `<div class="warn">This team has ${mons.length} Pokémon; a team has at most ${regulation.teamSize}.</div>` : '';
   // A team with no Pokémon yet can still start from a paste, so the box is open then.
   const pasteOpen = view.pasteOpen;
-  const size = REGULATION.teamSize;
+  const size = regulation.teamSize;
   // The places still free after the Add box, so an empty or part-built team shows how much room is left.
   const empties = Array.from({ length: Math.max(0, size - mons.length - 1) }, (_, i) => `<div class="mon-empty" aria-hidden="true">Pokémon ${mons.length + i + 2}</div>`).join('');
   const saved = view.savedAt ? `<span class="saved-note" role="status"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Saved</span>` : '';
   main.innerHTML = `
   <div class="topbar">${NAV_BUTTON}<input class="title-input" id="team-name" value="${esc(team.name)}" aria-label="Team name">
-    <span class="chip">${esc(REGULATION.label)}</span><span class="spacer"></span>
+    <span class="spacer"></span>
     <button class="btn" data-act="export-team" data-team="${esc(team.id)}">Export team</button>
     <button class="btn danger" data-act="delete-team" data-team="${esc(team.id)}">Delete</button><div class="d-only">${extLinksHTML()}</div></div>
   <div class="page"><div class="page-inner">
     <div class="section"><div class="section-head"><h3>Team</h3>
         <span class="hint">${mons.length ? `${mons.length} of ${size} · Click a Pokémon to edit it, or drag to reorder` : `Empty: add up to ${size} Pokémon`}</span><span class="spacer"></span>${saved}
+        ${regulationPicker(team)}
         <button class="btn sm ghost" id="undo-team"${view.undo.length ? '' : ' disabled'} title="Undo the last change (Ctrl+Z)">Undo</button>
         <button class="btn sm" id="toggle-paste" aria-expanded="${pasteOpen}" aria-controls="paste-box">${pasteOpen ? 'Hide paste' : mons.length ? 'Edit as text' : '<span class="d-only">Paste a team instead</span><span class="m-only">Paste instead</span>'}</button></div>
       ${tooMany}
@@ -259,6 +293,7 @@ export function renderTeamView(main: HTMLElement, team: Team): void {
     store.persist();
     renderNav();
   });
+  must<HTMLSelectElement>('#team-reg').addEventListener('change', (e) => changeRegulation(team, e.target as HTMLSelectElement));
 
   main.querySelectorAll<HTMLButtonElement>('[data-mon-edit]').forEach((card) => {
     const i = Number(card.dataset.monEdit);
@@ -278,7 +313,7 @@ export function renderTeamView(main: HTMLElement, team: Team): void {
   main.querySelectorAll<HTMLButtonElement>('[data-mon-menu]').forEach((btn) => btn.addEventListener('click', (e) => {
     e.stopPropagation();
     const i = Number(btn.dataset.monMenu);
-    const full = mons.length >= REGULATION.teamSize;
+    const full = mons.length >= regulation.teamSize;
     openMenu(btn, [
       { label: view.editing === i ? 'Close editor' : 'Edit', run: () => { view.editing = view.editing === i ? null : i; requestRender(); } },
       ...(i > 0 ? [{ label: 'Move earlier', run: () => reorder(team, i, i - 1, null) }] : []),
@@ -328,7 +363,7 @@ export function renderTeamView(main: HTMLElement, team: Team): void {
       onBlur: 'option',
       options: (query) => {
         const dex = simService.dex();
-        return dex ? search(dex.species, query, (s) => s.name).map((s) => ({ value: s.name, sub: s.types.join(' / ') })) : null;
+        return dex ? search(dex.species.filter((s) => speciesAllowed(regulation, s.name)), query, (s) => s.name).map((s) => ({ value: s.name, sub: s.types.join(' / ') })) : null;
       },
       load: () => simService.ready(),
       pick: (species) => {

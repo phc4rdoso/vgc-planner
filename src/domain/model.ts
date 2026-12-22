@@ -1,4 +1,6 @@
 import { newId } from './ids.ts';
+import type { RegulationId } from './regulation.ts';
+import { currentRegulation, regulationOf, teamIllegalIn } from './regulation.ts';
 import { parseShowdown } from './showdown.ts';
 import type { FlowNode, Library, Plan, PlanTab, PokemonSet, Sheet, Side, SideSelection, Team, TurnAction } from './types.ts';
 import { SIDES, SLOT_KINDS } from './types.ts';
@@ -6,8 +8,9 @@ import { SIDES, SLOT_KINDS } from './types.ts';
 export const emptySideSelection = (): SideSelection => ({ lead: [null, null], back: [null, null] });
 export const emptySelection = (): Record<Side, SideSelection> => ({ me: emptySideSelection(), opp: emptySideSelection() });
 
-export function newTeam(name = '', paste = ''): Team {
-  return { id: newId(), name: name || 'My team', paste, plans: [] };
+/** A new team, for the regulation in force today unless another is given. */
+export function newTeam(name = '', paste = '', regulation: RegulationId = currentRegulation().id): Team {
+  return { id: newId(), name: name || 'My team', paste, regulation, plans: [] };
 }
 
 export function newTab(name = 'Plan 1'): PlanTab {
@@ -92,10 +95,10 @@ export function cleanSelection(sel: SideSelection, mons: readonly PokemonSet[]):
 }
 
 /** Deep copy with fresh ids (gameplan, tabs and turns), for "duplicate gameplan". */
-export function clonePlan(plan: Plan): Plan {
+export function clonePlan(plan: Plan, name = `${plan.name} (copy)`): Plan {
   const copy = structuredClone(plan);
   copy.id = newId();
-  copy.name = `${plan.name} (copy)`;
+  copy.name = name;
   for (const tab of copy.tabs) { tab.id = newId(); reidNodes(tab.children); }
   return copy;
 }
@@ -114,4 +117,33 @@ export function seedActions(parent: FlowNode | null, plan: Pick<PlanTab, 'select
     [...new Set(mons)].slice(0, 2).forEach((mon) => out.push({ side, mon, kind: 'move', move: '', target: '' }));
   }
   return out;
+}
+
+/**
+ * Why an opponent paste can't go in one of `team`'s gameplans: the Pokémon and items its regulation doesn't allow
+ * (a gameplan never mixes regulations). Empty when it fits.
+ */
+export const opponentProblems = (team: Pick<Team, 'regulation'>, opponent: readonly PokemonSet[]): string[] => teamIllegalIn(regulationOf(team.regulation), opponent);
+
+/**
+ * What stops `team` from moving to another regulation: each gameplan whose opponent has Pokémon or items that
+ * regulation doesn't allow, one line per gameplan. The team's own Pokémon don't block it (they show as issues).
+ */
+export function regulationChangeBlockers(team: Team, to: RegulationId): string[] {
+  const reg = regulationOf(to);
+  return team.plans.flatMap((p) => {
+    const bad = teamIllegalIn(reg, oppMons(p));
+    return bad.length ? [`“${p.name}”: ${bad.join('; ')}`] : [];
+  });
+}
+
+/**
+ * A copy of `team` for another regulation, with fresh ids and the same names. A gameplan never mixes regulations, so
+ * the ones whose opponent `to` doesn't allow are left out (see {@link regulationChangeBlockers}); the team's own
+ * Pokémon are all kept, and those not allowed show as issues.
+ */
+export function copyTeamTo(team: Team, to: RegulationId): Team {
+  const reg = regulationOf(to);
+  const plans = team.plans.filter((p) => !teamIllegalIn(reg, oppMons(p)).length).map((p) => clonePlan(p, p.name));
+  return { ...newTeam(team.name, team.paste, to), plans };
 }
