@@ -192,7 +192,7 @@ function addShared(shared: SharedPlan): void {
   const summary = mergeImport(store.library, shared.parsed);
   if (summary.focus) {
     Object.assign(store.ui, { teamId: summary.focus.teamId, planId: summary.focus.planId, tabId: null, selectedNode: null, scrollX: 0, scrollY: 0 });
-    store.ui.open[summary.focus.teamId] = true;
+    store.reveal(summary.focus.teamId);
   }
   store.persist();
   requestRender();
@@ -224,7 +224,7 @@ export async function openSharedLink(): Promise<void> {
     const team = store.library.teams.find((t) => t.plans.some((p) => p.id === shared.planId));
     if (team) {
       Object.assign(store.ui, { teamId: team.id, planId: shared.planId, tabId: null, selectedNode: null });
-      store.ui.open[team.id] = true;
+      store.reveal(team.id);
       requestRender();
     }
     toast('This is your own gameplan');

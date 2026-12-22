@@ -252,6 +252,49 @@ textarea.paste.short { min-height: 160px; }
   .pv-card-a { opacity: 0; }
 }
 
+/* Regulation M-D: the pointer presses the regulation list (21%), its name changes, and the new Pokémon pop in one by one
+   (30–72%); everything fades out before the loop starts again. */
+.pv-md { width: 470px; display: grid; gap: 14px; justify-items: center; animation: pv-te-fade 7s ease infinite; }
+.pv-md-pick { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; border: 1.5px solid var(--me); background: var(--me-soft); color: var(--me); font-weight: 700; font-size: 15px; animation: pv-md-press 7s ease infinite; }
+.pv-md-pick .pv-cursor { left: 82%; top: 50%; animation-name: pv-md-cursor; animation-duration: 7s; }
+.pv-md-old { animation: pv-md-old 7s ease infinite; }
+.pv-md-new { animation: pv-md-new 7s ease infinite; }
+.pv-md-grid { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pv-md-mon { display: grid; justify-items: center; gap: 2px; padding: 6px 4px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 12px; font-weight: 600; white-space: nowrap; }
+/* Bigger than on a card; the pictures have empty edges, so they overlap the padding. */
+.pv-md-mon .mon-icon { width: 62px; height: 62px; margin: -10px 0 -3px; }
+.pv-md-m0 { animation: pv-md-m0 7s ease infinite; }
+.pv-md-m1 { animation: pv-md-m1 7s ease infinite; }
+.pv-md-m2 { animation: pv-md-m2 7s ease infinite; }
+.pv-md-m3 { animation: pv-md-m3 7s ease infinite; }
+.pv-md-m4 { animation: pv-md-m4 7s ease infinite; }
+.pv-md-m5 { animation: pv-md-m5 7s ease infinite; }
+.pv-md-m6 { animation: pv-md-m6 7s ease infinite; }
+.pv-md-m7 { animation: pv-md-m7 7s ease infinite; }
+@keyframes pv-md-cursor {
+  0% { transform: translate(110px, 90px); opacity: 0; }
+  5% { opacity: 1; }
+  18% { transform: translate(0, 0) scale(1); }
+  21% { transform: translate(0, 0) scale(.82); }
+  24% { transform: translate(0, 0) scale(1); opacity: 1; }
+  32%, 100% { transform: translate(0, 0); opacity: 0; }
+}
+@keyframes pv-md-press { 0%, 19% { transform: none; } 21% { transform: scale(.96); } 25% { transform: scale(1.04); } 29%, 100% { transform: none; } }
+@keyframes pv-md-old { 0%, 21% { opacity: 1; } 24%, 100% { opacity: 0; } }
+@keyframes pv-md-new { 0%, 21% { opacity: 0; } 24%, 100% { opacity: 1; } }
+@keyframes pv-md-m0 { 0%, 30% { opacity: 0; transform: translateY(14px) scale(.6); } 34% { opacity: 1; transform: translateY(-3px) scale(1.08); } 37%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-md-m1 { 0%, 35% { opacity: 0; transform: translateY(14px) scale(.6); } 39% { opacity: 1; transform: translateY(-3px) scale(1.08); } 42%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-md-m2 { 0%, 40% { opacity: 0; transform: translateY(14px) scale(.6); } 44% { opacity: 1; transform: translateY(-3px) scale(1.08); } 47%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-md-m3 { 0%, 45% { opacity: 0; transform: translateY(14px) scale(.6); } 49% { opacity: 1; transform: translateY(-3px) scale(1.08); } 52%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-md-m4 { 0%, 50% { opacity: 0; transform: translateY(14px) scale(.6); } 54% { opacity: 1; transform: translateY(-3px) scale(1.08); } 57%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-md-m5 { 0%, 55% { opacity: 0; transform: translateY(14px) scale(.6); } 59% { opacity: 1; transform: translateY(-3px) scale(1.08); } 62%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-md-m6 { 0%, 60% { opacity: 0; transform: translateY(14px) scale(.6); } 64% { opacity: 1; transform: translateY(-3px) scale(1.08); } 67%, 100% { opacity: 1; transform: none; } }
+@keyframes pv-md-m7 { 0%, 65% { opacity: 0; transform: translateY(14px) scale(.6); } 69% { opacity: 1; transform: translateY(-3px) scale(1.08); } 72%, 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .pv-md, .pv-md-pick, .pv-md-old, .pv-md-new, .pv-md-mon { animation: none; }
+  .pv-md-old { opacity: 0; }
+}
+
 /* ---------- share links ---------- */
 .share-link .field { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
 .share-preview { border: 1px solid var(--line-soft); border-radius: 12px; background: var(--bg); padding: 12px 14px; display: grid; gap: 6px; }

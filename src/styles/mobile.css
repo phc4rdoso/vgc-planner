@@ -18,6 +18,7 @@
   .app.nav-open .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 85; background: rgba(18,20,29,.45); }
   .plan-row, .folder-row { padding: 10px 8px; }
   .row-menu { opacity: 1; }
+  .reg-head { padding: 10px 8px; }
 
   /* Top bar: one row. */
   .topbar { padding: 8px 12px; gap: 8px; flex-wrap: nowrap; }

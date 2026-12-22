@@ -95,10 +95,10 @@ export function cleanSelection(sel: SideSelection, mons: readonly PokemonSet[]):
 }
 
 /** Deep copy with fresh ids (gameplan, tabs and turns), for "duplicate gameplan". */
-export function clonePlan(plan: Plan): Plan {
+export function clonePlan(plan: Plan, name = `${plan.name} (copy)`): Plan {
   const copy = structuredClone(plan);
   copy.id = newId();
-  copy.name = `${plan.name} (copy)`;
+  copy.name = name;
   for (const tab of copy.tabs) { tab.id = newId(); reidNodes(tab.children); }
   return copy;
 }
@@ -135,4 +135,15 @@ export function regulationChangeBlockers(team: Team, to: RegulationId): string[]
     const bad = teamIllegalIn(reg, oppMons(p));
     return bad.length ? [`“${p.name}”: ${bad.join('; ')}`] : [];
   });
+}
+
+/**
+ * A copy of `team` for another regulation, with fresh ids and the same names. A gameplan never mixes regulations, so
+ * the ones whose opponent `to` doesn't allow are left out (see {@link regulationChangeBlockers}); the team's own
+ * Pokémon are all kept, and those not allowed show as issues.
+ */
+export function copyTeamTo(team: Team, to: RegulationId): Team {
+  const reg = regulationOf(to);
+  const plans = team.plans.filter((p) => !teamIllegalIn(reg, oppMons(p)).length).map((p) => clonePlan(p, p.name));
+  return { ...newTeam(team.name, team.paste, to), plans };
 }

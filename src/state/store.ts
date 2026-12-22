@@ -12,6 +12,7 @@ export interface UiState {
   tabId: string | null;
   /** The turn open in the editor drawer. */
   selectedNode: string | null;
+  /** Sidebar folders open, by team id, and regulation groups folded, by `reg:<id>` (a group is open unless false). */
   open: Record<string, boolean>;
   zoom: number;
   /** Turn cards whose battle log is open (kept for the session only). */
@@ -123,6 +124,13 @@ export class AppStore {
   get tab(): PlanTab | undefined { const plan = this.plan; return plan ? findTab(plan, this.ui.tabId) : undefined; }
   /** The open tab together with its gameplan's opponent: what the canvas, editor and simulation work on. */
   get sheet(): Sheet | undefined { const plan = this.plan; const tab = this.tab; return plan && tab ? sheetOf(plan, tab) : undefined; }
+
+  /** Opens a team's folder in the sidebar, and its regulation's group. */
+  reveal(teamId: string): void {
+    const team = findTeam(this.library, teamId);
+    this.ui.open[teamId] = true;
+    if (team) delete this.ui.open[`reg:${team.regulation}`];
+  }
 
   /** The turn currently open in the editor, with its position in the tree. */
   currentNode(): NodeLocation | null {

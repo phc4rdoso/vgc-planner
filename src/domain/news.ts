@@ -24,6 +24,12 @@ export const NEWS = [
     title: 'Edit your team without the paste',
     text: 'Click a Pokémon on the team screen to change its moves, item, ability, nature and Stat Points, with names suggested as you type. Add, remove and reorder your team, undo any change, and when an edit touches a gameplan, update its turns in one go.',
   },
+  {
+    id: 4,
+    date: '2026-12-22',
+    title: 'Regulation M-D is here',
+    text: 'Plan with the new Pokémon and items, from Mega Heatran and Mega Tatsugiri to Flamigo. Each team now has its own regulation: change it on the team screen, or copy a team to Reg M-D from its ⋯ menu in the sidebar.',
+  },
 ] as const satisfies readonly { id: number; date: string; title: string; text: string }[];
 
 export type NewsId = (typeof NEWS)[number]['id'];

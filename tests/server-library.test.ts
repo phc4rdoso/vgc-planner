@@ -52,6 +52,16 @@ test('a team keeps its regulation on the server', async () => {
   assert.deepEqual((await ash.library()).teams.map((t) => t.regulation), ['MD', 'MC']);
 });
 
+test('a save from a tab older than regulations keeps the regulation the team has', async () => {
+  const ash = await setup().as('Ash');
+  await ash.call('PUT', '/api/teams/t-1', { baseVersion: 0, position: 0, name: 'Sun', paste: '', regulation: 'MD' });
+  assert.deepEqual(await (await ash.call('PUT', '/api/teams/t-1', { baseVersion: 1, position: 0, name: 'Sun 2', paste: '' })).json(), { version: 2 });
+  const [team] = (await ash.library()).teams;
+  assert.deepEqual([team?.name, team?.regulation], ['Sun 2', 'MD']);
+  await ash.call('PUT', '/api/teams/t-1', { baseVersion: 2, position: 0, name: 'Sun 2', paste: '', regulation: 'MC' });
+  assert.equal((await ash.library()).teams[0]?.regulation, 'MC', 'a regulation that is sent still changes it');
+});
+
 test('a write based on an old version is refused with the current version', async () => {
   const s = setup();
   const ash = await s.as('Ash');

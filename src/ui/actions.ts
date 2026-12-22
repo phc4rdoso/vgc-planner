@@ -1,7 +1,7 @@
 import { buildExport, DataError, LIMITS, mergeImport, readExport } from '../domain/codec.ts';
 import type { ExportScope } from '../domain/codec.ts';
-import { cleanSelections, clonePlan, cloneTab, copyTurn, countNodes, findNode, findPlan, findTeam, monsFor, newNode, newPlan, newTab, newTeam, nextTabName, opponentProblems, seedActions } from '../domain/model.ts';
-import { currentRegulation, isRegulationId, REGULATIONS, regulationOf } from '../domain/regulation.ts';
+import { cleanSelections, clonePlan, cloneTab, copyTeamTo, copyTurn, countNodes, findNode, findPlan, findTeam, monsFor, newNode, newPlan, newTab, newTeam, nextTabName, opponentProblems, regulationChangeBlockers, seedActions } from '../domain/model.ts';
+import { currentRegulation, isRegulationId, REGULATIONS, regulationOf, teamIllegalIn } from '../domain/regulation.ts';
 import type { RegulationId } from '../domain/regulation.ts';
 import { parseShowdown, teamWarnings } from '../domain/showdown.ts';
 import { slug } from '../domain/strings.ts';
@@ -92,7 +92,7 @@ export async function createTeam(): Promise<void> {
   const team = newTeam(input.name || (mons[0] ? `${mons[0].species} team` : 'My team'), input.paste, input.regulation);
   store.library.teams.push(team);
   Object.assign(store.ui, { teamId: team.id, planId: null });
-  store.ui.open[team.id] = true;
+  store.reveal(team.id);
   store.persist();
   requestRender();
   teamWarnings(mons).forEach((w) => toast(w, true));
@@ -140,7 +140,7 @@ export async function createPlan(teamId: string): Promise<void> {
   plan.opponent.name = input.name;
   team.plans.push(plan);
   Object.assign(store.ui, { teamId: team.id, planId: plan.id, tabId: null, selectedNode: null });
-  store.ui.open[team.id] = true;
+  store.reveal(team.id);
   store.persist();
   requestRender();
 }
@@ -189,6 +189,42 @@ export async function renameTeam(id: string): Promise<void> {
     actions: [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', run: (ov) => must<HTMLInputElement>('#rn', ov).value.trim() || team.name }],
   });
   if (name) { team.name = name; store.persist(); requestRender(); }
+}
+
+/** One menu entry per other regulation, to copy the team to it. */
+export const copyTeamItems = (teamId: string): MenuItem[] => {
+  const team = findTeam(store.library, teamId);
+  return [...REGULATIONS].reverse().filter((r) => team && r.id !== team.regulation).map((r) => ({ label: `Copy to ${r.short}`, run: () => void copyTeam(teamId, r.id) }));
+};
+
+/**
+ * Copies a team with its gameplans to another regulation and opens the copy; the original stays as it is. Gameplans
+ * whose opponent that regulation doesn't allow can't go along: the dialog lists them first.
+ */
+export async function copyTeam(teamId: string, to: RegulationId): Promise<void> {
+  const team = findTeam(store.library, teamId);
+  if (!team) return;
+  if (store.library.teams.length >= LIMITS.teams) { toast(`You can have up to ${LIMITS.teams} teams.`, true); return; }
+  const reg = regulationOf(to);
+  const left = regulationChangeBlockers(team, to);
+  if (left.length) {
+    const ok = await modal<boolean>({
+      title: `Copy without ${left.length === 1 ? 'one gameplan' : `${left.length} gameplans`}?`,
+      desc: `These opponents have Pokémon or items ${reg.label} doesn't allow, so their gameplans stay only in the original team.`,
+      body: `<ul class="reg-blockers">${left.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`,
+      actions: [{ label: 'Cancel', value: false }, { label: 'Copy the rest', cls: 'primary', value: true }],
+    });
+    if (!ok) return;
+  }
+  const copy = copyTeamTo(team, to);
+  store.library.teams.splice(store.library.teams.indexOf(team) + 1, 0, copy);
+  Object.assign(store.ui, { teamId: copy.id, planId: null, tabId: null, selectedNode: null });
+  store.reveal(copy.id);
+  store.persist();
+  requestRender();
+  const n = copy.plans.length;
+  const bad = teamIllegalIn(reg, parseShowdown(copy.paste)).length;
+  toast(`Copied to ${reg.label} with ${n} gameplan${n === 1 ? '' : 's'}${bad ? '. Pokémon with something it doesn\'t allow are marked' : ''}`);
 }
 
 export async function deleteTeam(id: string): Promise<void> {
@@ -363,7 +399,7 @@ function importText(text: string): string {
   const summary = mergeImport(store.library, readExport(raw));
   if (summary.focus) {
     Object.assign(store.ui, { teamId: summary.focus.teamId, planId: summary.focus.planId, tabId: null, selectedNode: null });
-    store.ui.open[summary.focus.teamId] = true;
+    store.reveal(summary.focus.teamId);
   }
   store.persist();
   const t = summary.newTeams; const p = summary.plans;

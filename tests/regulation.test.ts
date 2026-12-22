@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as calc from '@smogon/calc';
 import { buildExport, mergeImport, readExport, readLibrary, readTeamFields } from '../src/domain/codec.ts';
-import { newPlan, newTeam, opponentProblems, regulationChangeBlockers } from '../src/domain/model.ts';
-import { currentRegulation, illegalIn, itemAllowed, REGULATIONS, regulationInFormat, regulationOf, speciesAllowed } from '../src/domain/regulation.ts';
+import { copyTeamTo, newNode, newPlan, newTeam, opponentProblems, regulationChangeBlockers } from '../src/domain/model.ts';
+import { currentRegulation, illegalIn, isPast, itemAllowed, REGULATIONS, regulationInFormat, regulationOf, speciesAllowed } from '../src/domain/regulation.ts';
 import { parseShowdown } from '../src/domain/showdown.ts';
 import { teamIssues } from '../src/domain/team-check.ts';
 import type { CalcLib } from '../src/domain/simulation/calc-types.ts';
@@ -101,4 +101,28 @@ test('importing gameplans into a team of the same name only when the regulation 
   mc.plans.push(newPlan('vs Incineroar', CLEAN));
   assert.equal(mergeImport(lib, { teams: [mc], regulationWarning: null }).newTeams, 0);
   assert.equal(lib.teams[0]!.plans.length, 1);
+});
+
+test('a regulation is past from the day after it ends', () => {
+  assert.equal(isPast(MC, new Date('2026-12-01T23:00:00Z')), false);
+  assert.equal(isPast(MC, new Date('2026-12-02T00:00:00Z')), true);
+});
+
+test('copying a team to another regulation keeps the original, and leaves out gameplans it doesn\'t allow', () => {
+  const team = newTeam('Sun', HEATRAN, 'MD');
+  const ok = newPlan('vs Fine', CLEAN);
+  ok.tabs[0]!.children.push(newNode({ title: 'T1' }));
+  team.plans.push(ok, newPlan('vs Heatran', HEATRAN));
+  const before = structuredClone(team);
+
+  const copy = copyTeamTo(team, 'MC');
+  assert.deepEqual(team, before);
+  assert.deepEqual([copy.name, copy.paste, copy.regulation], ['Sun', HEATRAN, 'MC'], 'its own Pokémon all stay');
+  assert.deepEqual(copy.plans.map((p) => p.name), ['vs Fine']);
+  assert.equal(copy.plans[0]!.tabs[0]!.children[0]!.title, 'T1');
+  assert.notEqual(copy.id, team.id);
+  assert.notEqual(copy.plans[0]!.id, ok.id);
+  assert.notEqual(copy.plans[0]!.tabs[0]!.children[0]!.id, ok.tabs[0]!.children[0]!.id);
+
+  assert.equal(copyTeamTo(copy, 'MD').plans.length, 1);
 });

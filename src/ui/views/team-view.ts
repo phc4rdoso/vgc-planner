@@ -225,6 +225,7 @@ function changeRegulation(team: Team, select: HTMLSelectElement): void {
     return;
   }
   team.regulation = to;
+  store.reveal(team.id);
   store.persist();
   requestRender();
   renderNav();

@@ -56,6 +56,9 @@ export function currentRegulation(now: Date = new Date()): Regulation {
   return [...REGULATIONS].reverse().find((r) => r.start <= today) ?? REGULATIONS[0]!;
 }
 
+/** Whether the regulation is over on `now`. */
+export const isPast = (reg: Regulation, now: Date = new Date()): boolean => reg.end < now.toISOString().slice(0, 10);
+
 /** The regulation a replay was played in, from its format ("[Gen 9 Champions] VGC 2026 Reg M-D", "...regmd"); null when it doesn't say. */
 export function regulationInFormat(format: string): RegulationId | null {
   const m = /reg(?:ulation)?\s*m-?([a-z])\b/i.exec(format);

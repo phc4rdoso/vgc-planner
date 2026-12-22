@@ -1,4 +1,5 @@
-import { currentRegulation, regulationOf } from '../../domain/regulation.ts';
+import { currentRegulation, isPast, REGULATIONS } from '../../domain/regulation.ts';
+import type { Team } from '../../domain/types.ts';
 import { store } from '../../state/instance.ts';
 import { session } from '../../state/account.ts';
 import { esc, must } from '../dom.ts';
@@ -36,22 +37,34 @@ export function renderNav(): void {
     nav.innerHTML = '<p class="hint nav-hint">Teams you add appear here as folders, with a gameplan for each opponent inside.</p>';
     return;
   }
-  nav.innerHTML = teams.map((t) => {
-    const open = store.ui.open[t.id] === true;
-    const plans = open
-      ? `<div class="plans">${t.plans.map((p) => `
-        <div class="plan-row ${store.ui.planId === p.id ? 'active' : ''}" data-act="open-plan" data-team="${esc(t.id)}" data-plan="${esc(p.id)}" tabindex="0" role="button">
-          <span class="name">${esc(p.name)}</span>${session.shared.has(p.id) ? `<span class="link-mark" title="Shared by link" aria-label="Shared by link">${ICON_LINK}</span>` : ""}
-          <button class="row-menu" data-act="plan-menu" data-team="${esc(t.id)}" data-plan="${esc(p.id)}" aria-label="Gameplan options">⋯</button>
-        </div>`).join('')}
-        <button class="add-plan" data-act="new-plan" data-team="${esc(t.id)}">+ New gameplan</button></div>`
-      : '';
-    return `<div class="folder ${open ? 'open' : ''}">
-      <div class="folder-row ${store.ui.teamId === t.id && !store.ui.planId ? 'active' : ''}" data-act="open-team" data-team="${esc(t.id)}" tabindex="0" role="button">
-        <span class="caret" data-act="toggle-team" data-team="${esc(t.id)}">▸</span>
-        <span class="name">${esc(t.name)}</span><span class="reg-tag" title="${esc(regulationOf(t.regulation).label)}">${esc(regulationOf(t.regulation).short.replace(/^Reg /, ''))}</span><span class="count">${t.plans.length}</span>
-        <button class="row-menu" data-act="team-menu" data-team="${esc(t.id)}" aria-label="Team options">⋯</button>
-      </div>${plans}
-    </div>`;
+  // One group per regulation that has teams, newest first; each can be folded away.
+  nav.innerHTML = [...REGULATIONS].reverse().map((reg) => {
+    const own = teams.filter((t) => t.regulation === reg.id);
+    if (!own.length) return '';
+    const open = store.ui.open[`reg:${reg.id}`] !== false;
+    return `<div class="reg-group ${open ? 'open' : ''}">
+      <button type="button" class="reg-head" data-act="toggle-reg" data-reg="${reg.id}" aria-expanded="${open}"><span class="caret">▸</span><span class="name">${esc(reg.label)}</span>
+        ${isPast(reg) ? '<span class="reg-past" title="This regulation has ended">Past</span>' : ''}${open ? '' : `<span class="count">${own.length}</span>`}</button>
+      ${open ? own.map(folderHTML).join('') : ''}</div>`;
   }).join('');
+}
+
+/** A team's folder: its row and, when open, its gameplans. */
+function folderHTML(t: Team): string {
+  const open = store.ui.open[t.id] === true;
+  const plans = open
+    ? `<div class="plans">${t.plans.map((p) => `
+      <div class="plan-row ${store.ui.planId === p.id ? 'active' : ''}" data-act="open-plan" data-team="${esc(t.id)}" data-plan="${esc(p.id)}" tabindex="0" role="button">
+        <span class="name">${esc(p.name)}</span>${session.shared.has(p.id) ? `<span class="link-mark" title="Shared by link" aria-label="Shared by link">${ICON_LINK}</span>` : ""}
+        <button class="row-menu" data-act="plan-menu" data-team="${esc(t.id)}" data-plan="${esc(p.id)}" aria-label="Gameplan options">⋯</button>
+      </div>`).join('')}
+      <button class="add-plan" data-act="new-plan" data-team="${esc(t.id)}">+ New gameplan</button></div>`
+    : '';
+  return `<div class="folder ${open ? 'open' : ''}">
+    <div class="folder-row ${store.ui.teamId === t.id && !store.ui.planId ? 'active' : ''}" data-act="open-team" data-team="${esc(t.id)}" tabindex="0" role="button">
+      <span class="caret" data-act="toggle-team" data-team="${esc(t.id)}">▸</span>
+      <span class="name">${esc(t.name)}</span><span class="count">${t.plans.length}</span>
+      <button class="row-menu" data-act="team-menu" data-team="${esc(t.id)}" aria-label="Team options">⋯</button>
+    </div>${plans}
+  </div>`;
 }
