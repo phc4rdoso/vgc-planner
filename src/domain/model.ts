@@ -1,4 +1,6 @@
 import { newId } from './ids.ts';
+import type { RegulationId } from './regulation.ts';
+import { currentRegulation, regulationOf, teamIllegalIn } from './regulation.ts';
 import { parseShowdown } from './showdown.ts';
 import type { FlowNode, Library, Plan, PlanTab, PokemonSet, Sheet, Side, SideSelection, Team, TurnAction } from './types.ts';
 import { SIDES, SLOT_KINDS } from './types.ts';
@@ -6,8 +8,9 @@ import { SIDES, SLOT_KINDS } from './types.ts';
 export const emptySideSelection = (): SideSelection => ({ lead: [null, null], back: [null, null] });
 export const emptySelection = (): Record<Side, SideSelection> => ({ me: emptySideSelection(), opp: emptySideSelection() });
 
-export function newTeam(name = '', paste = ''): Team {
-  return { id: newId(), name: name || 'My team', paste, plans: [] };
+/** A new team, for the regulation in force today unless another is given. */
+export function newTeam(name = '', paste = '', regulation: RegulationId = currentRegulation().id): Team {
+  return { id: newId(), name: name || 'My team', paste, regulation, plans: [] };
 }
 
 export function newTab(name = 'Plan 1'): PlanTab {
@@ -114,4 +117,22 @@ export function seedActions(parent: FlowNode | null, plan: Pick<PlanTab, 'select
     [...new Set(mons)].slice(0, 2).forEach((mon) => out.push({ side, mon, kind: 'move', move: '', target: '' }));
   }
   return out;
+}
+
+/**
+ * Why an opponent paste can't go in one of `team`'s gameplans: the Pokémon and items its regulation doesn't allow
+ * (a gameplan never mixes regulations). Empty when it fits.
+ */
+export const opponentProblems = (team: Pick<Team, 'regulation'>, opponent: readonly PokemonSet[]): string[] => teamIllegalIn(regulationOf(team.regulation), opponent);
+
+/**
+ * What stops `team` from moving to another regulation: each gameplan whose opponent has Pokémon or items that
+ * regulation doesn't allow, one line per gameplan. The team's own Pokémon don't block it (they show as issues).
+ */
+export function regulationChangeBlockers(team: Team, to: RegulationId): string[] {
+  const reg = regulationOf(to);
+  return team.plans.flatMap((p) => {
+    const bad = teamIllegalIn(reg, oppMons(p));
+    return bad.length ? [`“${p.name}”: ${bad.join('; ')}`] : [];
+  });
 }

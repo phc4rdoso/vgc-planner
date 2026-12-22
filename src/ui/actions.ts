@@ -1,10 +1,12 @@
 import { buildExport, DataError, LIMITS, mergeImport, readExport } from '../domain/codec.ts';
 import type { ExportScope } from '../domain/codec.ts';
-import { cleanSelections, clonePlan, cloneTab, copyTurn, countNodes, findNode, findPlan, findTeam, monsFor, newNode, newPlan, newTab, newTeam, nextTabName, seedActions } from '../domain/model.ts';
+import { cleanSelections, clonePlan, cloneTab, copyTurn, countNodes, findNode, findPlan, findTeam, monsFor, newNode, newPlan, newTab, newTeam, nextTabName, opponentProblems, seedActions } from '../domain/model.ts';
+import { currentRegulation, isRegulationId, REGULATIONS, regulationOf } from '../domain/regulation.ts';
+import type { RegulationId } from '../domain/regulation.ts';
 import { parseShowdown, teamWarnings } from '../domain/showdown.ts';
 import { slug } from '../domain/strings.ts';
 import { nextActions } from '../domain/simulation/state.ts';
-import type { Side, SlotKind } from '../domain/types.ts';
+import type { Side, SlotKind, Team } from '../domain/types.ts';
 import { store } from '../state/instance.ts';
 import { requestRender } from './bus.ts';
 import { esc, must } from './dom.ts';
@@ -31,9 +33,12 @@ export async function createTeam(): Promise<void> {
     `<button type="button" class="start-opt" role="radio" data-start="${mode}" aria-checked="${mode === 'build'}" aria-label="${title}" aria-describedby="nt-${mode}-text">
       <span class="start-head"><span class="start-icon">${icon}</span><span class="start-title">${title}</span></span>
       <span class="start-text" id="nt-${mode}-text">${text}</span></button>`;
-  const pending = modal<{ name: string; paste: string; mode: 'build' | 'paste' }>({
+  const today = currentRegulation().id;
+  const regOptions = [...REGULATIONS].reverse().map((r) => `<option value="${r.id}"${r.id === today ? ' selected' : ''}>${esc(r.label)}${r.id === today ? ' (current)' : ''}</option>`).join('');
+  const pending = modal<{ name: string; paste: string; mode: 'build' | 'paste'; regulation: RegulationId }>({
     title: 'New team', desc: 'Build your team here, or paste one you already have.',
     body: `<div><label class="lbl" for="nt-name">Team name</label><input class="field" id="nt-name" placeholder="e.g. Rain offense"></div>
+           <div><label class="lbl" for="nt-reg">Regulation</label><select class="field" id="nt-reg">${regOptions}</select></div>
            <div class="start-opts" role="radiogroup" aria-label="How to start">
              ${choice('build', ICON_BUILD, 'Build it here', 'Start empty and add Pokémon one at a time, with names suggested as you type.')}
              ${choice('paste', ICON_PASTE, 'Paste a team', `Showdown format, ${PASTE_LINK_HINT}.`)}
@@ -46,7 +51,8 @@ export async function createTeam(): Promise<void> {
         label: 'Create empty team', cls: 'primary',
         run: (ov) => {
           const mode = ov.querySelector<HTMLElement>('[data-start][aria-checked="true"]')?.dataset.start === 'paste' ? 'paste' : 'build';
-          return { name: must<HTMLInputElement>('#nt-name', ov).value.trim(), paste: mode === 'paste' ? must<HTMLTextAreaElement>('#nt-paste', ov).value : '', mode };
+          const reg = must<HTMLSelectElement>('#nt-reg', ov).value;
+          return { name: must<HTMLInputElement>('#nt-name', ov).value.trim(), paste: mode === 'paste' ? must<HTMLTextAreaElement>('#nt-paste', ov).value : '', mode, regulation: isRegulationId(reg) ? reg : today };
         },
       },
     ],
@@ -83,7 +89,7 @@ export async function createTeam(): Promise<void> {
   const input = await pending;
   if (!input) return;
   const mons = parseShowdown(input.paste);
-  const team = newTeam(input.name || (mons[0] ? `${mons[0].species} team` : 'My team'), input.paste);
+  const team = newTeam(input.name || (mons[0] ? `${mons[0].species} team` : 'My team'), input.paste, input.regulation);
   store.library.teams.push(team);
   Object.assign(store.ui, { teamId: team.id, planId: null });
   store.ui.open[team.id] = true;
@@ -94,16 +100,37 @@ export async function createTeam(): Promise<void> {
   if (!mons.length) document.getElementById('add-mon')?.focus();
 }
 
+/** Where an opponent paste dialog says why the paste doesn't fit the gameplan's regulation. */
+const OPP_ERROR = '<div class="hint err-text" id="opp-reg-err" role="alert"></div>';
+
+/**
+ * Whether an opponent paste fits `team`'s regulation (a gameplan never mixes regulations). When it doesn't, the
+ * dialog's error line lists what the regulation doesn't allow and the dialog stays open.
+ */
+function opponentFits(team: Team, paste: string, overlay: HTMLElement): boolean {
+  const problems = opponentProblems(team, parseShowdown(paste));
+  const err = overlay.querySelector('#opp-reg-err');
+  if (err) err.textContent = problems.length ? `This gameplan is for ${regulationOf(team.regulation).label}, like its team: ${problems.join('; ')}.` : '';
+  return !problems.length;
+}
+
 export async function createPlan(teamId: string): Promise<void> {
   const team = findTeam(store.library, teamId);
   if (!team) return;
   const input = await modal<{ name: string; paste: string }>({
-    title: 'New gameplan', desc: `Against which team? Gameplans are saved inside “${team.name}”.`,
+    title: 'New gameplan', desc: `Against which team? Gameplans are saved inside “${team.name}” and played in its regulation, ${regulationOf(team.regulation).label}.`,
     body: `<div><label class="lbl" for="np-name">Opponent team name (optional)</label><input class="field" id="np-name" placeholder="e.g. Sun balance from Regionals"></div>
-           <div><label class="lbl" for="np-paste">Opponent Showdown paste (optional)</label><textarea class="paste" id="np-paste" data-team-paste data-name-field="#np-name" placeholder="Showdown paste, ${PASTE_LINK_HINT}"></textarea></div>`,
+           <div><label class="lbl" for="np-paste">Opponent Showdown paste (optional)</label><textarea class="paste" id="np-paste" data-team-paste data-name-field="#np-name" placeholder="Showdown paste, ${PASTE_LINK_HINT}"></textarea></div>
+           ${OPP_ERROR}`,
     actions: [
       { label: 'Cancel', value: null },
-      { label: 'Create gameplan', cls: 'primary', run: (ov) => ({ name: must<HTMLInputElement>('#np-name', ov).value.trim(), paste: must<HTMLTextAreaElement>('#np-paste', ov).value }) },
+      {
+        label: 'Create gameplan', cls: 'primary',
+        run: (ov) => {
+          const paste = must<HTMLTextAreaElement>('#np-paste', ov).value;
+          return opponentFits(team, paste, ov) && { name: must<HTMLInputElement>('#np-name', ov).value.trim(), paste };
+        },
+      },
     ],
   });
   if (!input) return;
@@ -125,10 +152,18 @@ export async function editPaste(kind: Side): Promise<void> {
   const input = await modal<{ paste: string; name: string }>({
     title: kind === 'opp' ? 'Opponent team' : 'Your team', desc: `Paste the team in Showdown format, ${PASTE_LINK_HINT}.`,
     body: (kind === 'opp' ? `<div><label class="lbl" for="ep-name">Team name (optional)</label><input class="field" id="ep-name" value="${esc(plan!.opponent.name)}"></div>` : '')
-      + `<textarea class="paste tall" id="ep-paste" data-team-paste${kind === 'opp' ? ' data-name-field="#ep-name"' : ''} aria-label="Showdown paste">${esc(current)}</textarea>`,
+      + `<textarea class="paste tall" id="ep-paste" data-team-paste${kind === 'opp' ? ' data-name-field="#ep-name"' : ''} aria-label="Showdown paste">${esc(current)}</textarea>`
+      + (kind === 'opp' ? OPP_ERROR : ''),
     actions: [
       { label: 'Cancel', value: null },
-      { label: 'Save', cls: 'primary', run: (ov) => ({ paste: must<HTMLTextAreaElement>('#ep-paste', ov).value, name: (ov.querySelector<HTMLInputElement>('#ep-name')?.value ?? '').trim() }) },
+      {
+        label: 'Save', cls: 'primary',
+        run: (ov) => {
+          const paste = must<HTMLTextAreaElement>('#ep-paste', ov).value;
+          if (kind === 'opp' && !opponentFits(team, paste, ov)) return false;
+          return { paste, name: (ov.querySelector<HTMLInputElement>('#ep-name')?.value ?? '').trim() };
+        },
+      },
     ],
   });
   if (!input) return;

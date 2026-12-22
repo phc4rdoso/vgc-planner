@@ -62,6 +62,8 @@ textarea.paste.tall { min-height: 240px; }
 textarea.paste.medium { min-height: 220px; }
 textarea.paste.short { min-height: 160px; }
 .err-text { color: var(--danger); }
+/* The gameplans that keep a team from moving to another regulation. */
+.reg-blockers { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- account (sidebar) and sign-in ---------- */
@@ -390,6 +392,11 @@ textarea.paste.short { min-height: 160px; }
 .sp-num:hover { border-color: var(--ink-3); }
 .sp-num:focus { border-color: var(--me); box-shadow: 0 0 0 3px var(--me-soft); outline: none; background: var(--panel); }
 .sp-range { width: 100%; min-width: 0; height: 30px; margin: 0; accent-color: var(--me); cursor: pointer; }
+/* Marks under the slider of the stat the nature raises, where a point gives +2. The sides leave out half the thumb (16px),
+   which is as far as its middle goes. */
+.sp-slide { position: relative; display: flex; min-width: 0; }
+.sp-bumps { position: absolute; left: 8px; right: 8px; bottom: 2px; height: 6px; pointer-events: none; }
+.sp-bumps i { position: absolute; bottom: 0; width: 2px; height: 6px; margin-left: -1px; border-radius: 1px; background: var(--me); }
 .sp-final { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sp-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .sp-col .hint { margin: 0; }

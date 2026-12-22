@@ -1,5 +1,6 @@
 import { config } from '../../config.ts';
 import { findNode, monsFor } from '../../domain/model.ts';
+import { regulationOf } from '../../domain/regulation.ts';
 import type { FlowNode, Plan, PokemonSet, Sheet, Side, Team, TurnAction } from '../../domain/types.ts';
 import { simService, store } from '../../state/instance.ts';
 import type { SimView } from '../../state/sim-service.ts';
@@ -191,6 +192,7 @@ export function renderPlanView(main: HTMLElement, team: Team, plan: Plan): void 
     ${NAV_BUTTON}
     <span class="crumb d-only">${esc(team.name)} /</span>
     <input class="title-input" id="plan-name" value="${esc(plan.name)}" aria-label="Gameplan name">
+    <span class="chip d-only" title="Played in its team's regulation">${esc(regulationOf(team.regulation).label)}</span>
     <span class="spacer"></span>
     <div class="zoom-ctl d-only"><button class="btn sm" data-act="zoom" data-d="-1" aria-label="Zoom out">−</button><span class="lvl" id="zlvl">${Math.round(store.ui.zoom * 100)}%</span><button class="btn sm" data-act="zoom" data-d="1" aria-label="Zoom in">+</button></div>
     <span class="d-only">${REPLAY_BUTTON}</span>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calcStats, readSpread, spreadText, statPoints } from '../src/domain/stats.ts';
+import { calcStats, natureBumps, readSpread, spreadText, STAT_KEYS, statPoints } from '../src/domain/stats.ts';
 
 test('readSpread understands Showdown labels and ignores junk', () => {
   assert.deepEqual(readSpread('32 HP / 2 Def / 32 Spe'), { hp: 32, atk: 0, def: 2, spa: 0, spd: 0, spe: 32 });
@@ -37,4 +37,15 @@ test('Champions stat formula (verified against known values)', () => {
 test('spreadText lists non-zero stats', () => {
   assert.equal(spreadText({ hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }), '2 HP / 32 Atk / 32 Spe');
   assert.equal(spreadText({ hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 }), 'none');
+});
+
+test('natureBumps marks exactly the points where the raised stat gains 2, and only for that stat', () => {
+  const rillaboom = { hp: 100, atk: 125, def: 90, spa: 60, spd: 70, spe: 85 };
+  assert.deepEqual(natureBumps(rillaboom, 'Adamant', 'atk', 32), [5, 15, 25]);
+  for (const k of STAT_KEYS) {
+    const at = (n: number): number => calcStats(rillaboom, { ...readSpread(''), [k]: n }, 'Adamant')[k];
+    const jumps = Array.from({ length: 32 }, (_, i) => i + 1).filter((n) => at(n) - at(n - 1) === 2);
+    assert.deepEqual(natureBumps(rillaboom, 'Adamant', k, 32), k === 'atk' ? jumps : []);
+  }
+  assert.deepEqual(natureBumps(rillaboom, 'Hardy', 'atk', 32), []);
 });

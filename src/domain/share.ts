@@ -27,7 +27,7 @@ export function readSharedPlan(raw: unknown): SharedPlan {
   const parsed = readExport({
     format: EXPORT_FORMAT, version: EXPORT_VERSION,
     teams: [{
-      name: team.name, paste: team.paste,
+      name: team.name, paste: team.paste, regulation: team.regulation,
       plans: [{ name: plan.name, opponent: plan.opponent, tabs: plan.tabs.map((t) => ({ name: obj(t).name, selection: obj(t).selection, flow: obj(t).children })) }],
     }],
   });

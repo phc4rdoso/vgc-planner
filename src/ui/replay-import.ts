@@ -1,3 +1,4 @@
+import { regulationInFormat, regulationOf } from '../domain/regulation.ts';
 import { oppMons, sheetOf, teamMons } from '../domain/model.ts';
 import { parseReplayLog, ReplayError } from '../domain/replay.ts';
 import { alwaysEffect, buildReplayBranch, placeReplayBranch } from '../domain/replay-import.ts';
@@ -41,6 +42,13 @@ export async function openReplayImport(): Promise<void> {
             status.textContent = 'Checking the teams…';
             const moveInfo = (n: string) => engine.moveInfo(n);
             const parsed = parseReplayLog(log, { always: alwaysEffect(moveInfo) });
+            // A gameplan stays in its team's regulation: a replay from another one doesn't belong in it.
+            const played = regulationInFormat(parsed.format);
+            if (played && played !== team.regulation) {
+              status.textContent = '';
+              err.textContent = `This replay was played in ${regulationOf(played).label}; this gameplan is for ${regulationOf(team.regulation).label}, like its team.`;
+              return false;
+            }
             const branch = buildReplayBranch(parsed, { team: teamMons(team), opponent: oppMons(plan), moveInfo }, link.url);
             const before = structuredClone(plan.tabs);
             const previousTab = store.ui.tabId;

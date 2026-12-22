@@ -1,4 +1,4 @@
-import { REGULATION } from './regulation.ts';
+import { TEAM_SIZE } from './regulation.ts';
 import type { PokemonSet } from './types.ts';
 
 /** Parses a Showdown team paste. Unknown lines are preserved in `extra`. */
@@ -84,7 +84,7 @@ export const isMega = (species: string | null | undefined): boolean => /-mega(-[
 /** Soft rule checks shown to the user; they never block anything. */
 export function teamWarnings(mons: readonly PokemonSet[]): string[] {
   const out: string[] = [];
-  if (mons.length > REGULATION.teamSize) out.push(`This paste has ${mons.length} Pokémon; a team has at most ${REGULATION.teamSize}.`);
+  if (mons.length > TEAM_SIZE) out.push(`This paste has ${mons.length} Pokémon; a team has at most ${TEAM_SIZE}.`);
   return out;
 }
 

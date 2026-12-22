@@ -1,3 +1,4 @@
+import { currentRegulation, regulationOf } from '../../domain/regulation.ts';
 import { store } from '../../state/instance.ts';
 import { session } from '../../state/account.ts';
 import { esc, must } from '../dom.ts';
@@ -27,6 +28,8 @@ export function applyNavCollapsed(): void {
 
 export function renderNav(): void {
   applyNavCollapsed();
+  const brandReg = document.getElementById('brand-reg');
+  if (brandReg) { brandReg.textContent = currentRegulation().short; brandReg.title = `The ranked regulation in force today: ${currentRegulation().label}`; }
   const nav = must('#nav');
   const { teams } = store.library;
   if (!teams.length) {
@@ -46,7 +49,7 @@ export function renderNav(): void {
     return `<div class="folder ${open ? 'open' : ''}">
       <div class="folder-row ${store.ui.teamId === t.id && !store.ui.planId ? 'active' : ''}" data-act="open-team" data-team="${esc(t.id)}" tabindex="0" role="button">
         <span class="caret" data-act="toggle-team" data-team="${esc(t.id)}">▸</span>
-        <span class="name">${esc(t.name)}</span><span class="count">${t.plans.length}</span>
+        <span class="name">${esc(t.name)}</span><span class="reg-tag" title="${esc(regulationOf(t.regulation).label)}">${esc(regulationOf(t.regulation).short.replace(/^Reg /, ''))}</span><span class="count">${t.plans.length}</span>
         <button class="row-menu" data-act="team-menu" data-team="${esc(t.id)}" aria-label="Team options">⋯</button>
       </div>${plans}
     </div>`;

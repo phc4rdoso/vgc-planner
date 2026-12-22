@@ -5,13 +5,14 @@
  */
 import { closest, natureText, search } from '../../domain/dex.ts';
 import type { Dex } from '../../domain/dex.ts';
-import { calcStats, NATURES, STAT_KEYS, STAT_LABEL, statPoints } from '../../domain/stats.ts';
+import { calcStats, natureBumps, NATURES, STAT_KEYS, STAT_LABEL, statPoints } from '../../domain/stats.ts';
 import { toID } from '../../domain/strings.ts';
 import { swapSpecies } from '../../domain/team-check.ts';
 import type { MonIssue } from '../../domain/team-check.ts';
 import { setField, setMove, setSpread, setStatPoints, SP_MAX_STAT, SP_MAX_TOTAL, spOf, spRoom, spTotal } from '../../domain/team-edit.ts';
 import type { PokemonSet, StatKey } from '../../domain/types.ts';
-import { simService } from '../../state/instance.ts';
+import { itemAllowed, regulationOf, speciesAllowed } from '../../domain/regulation.ts';
+import { simService, store } from '../../state/instance.ts';
 import { bindCombobox, typeDot } from '../combobox.ts';
 import type { ComboOption } from '../combobox.ts';
 import { esc } from '../dom.ts';
@@ -97,11 +98,15 @@ function statsHTML(dex: Dex | null, mon: PokemonSet): string {
   const rows = STAT_KEYS.map((k) => {
     const mark = nat?.[0] === k ? 'up' : nat?.[1] === k ? 'down' : '';
     const room = spRoom(sp, k);
+    // Where the nature gives an extra point: marked under the slider of the stat it raises.
+    const bumps = base ? natureBumps(base, mon.nature, k, SP_MAX_STAT) : [];
+    const bumpText = bumps.length ? `${mon.nature} gives +2 instead of +1 at ${bumps.join(', ')} points` : '';
     return `<span class="sp-stat ${mark}">${STAT_LABEL[k]}${mark === 'up' ? ' +' : mark === 'down' ? ' −' : ''}</span>
       <button type="button" class="sp-step" id="sp-dec-${k}" data-sp="${k}" data-delta="-1" aria-label="Remove a point from ${STAT_LABEL[k]}"${sp[k] <= 0 ? ' disabled' : ''}>−</button>
       <input class="sp-num" id="sp-${k}" data-sp-input="${k}" type="number" inputmode="numeric" min="0" max="${SP_MAX_STAT}" value="${sp[k]}" aria-label="${STAT_LABEL[k]} Stat Points" title="Type a number from 0 to ${room}">
       <button type="button" class="sp-step" id="sp-inc-${k}" data-sp="${k}" data-delta="1" aria-label="Add a point to ${STAT_LABEL[k]}"${sp[k] >= room ? ` disabled title="${sp[k] >= SP_MAX_STAT ? 'At most 32 in one stat' : 'All 66 points are used: take one from another stat first'}"` : ''}>+</button>
-      <input class="sp-range" id="sp-range-${k}" data-sp-range="${k}" type="range" min="0" max="${SP_MAX_STAT}" step="1" value="${sp[k]}" aria-label="${STAT_LABEL[k]} Stat Points slider">
+      <span class="sp-slide"${bumpText ? ` title="${esc(bumpText)}"` : ''}><input class="sp-range" id="sp-range-${k}" data-sp-range="${k}" type="range" min="0" max="${SP_MAX_STAT}" step="1" value="${sp[k]}" aria-label="${STAT_LABEL[k]} Stat Points slider"${bumpText ? ` aria-description="${esc(bumpText)}"` : ''}>
+        ${bumps.length ? `<span class="sp-bumps" aria-hidden="true">${bumps.map((b) => `<i data-x="${(b / SP_MAX_STAT) * 100}"></i>`).join('')}</span>` : ''}</span>
       <span class="sp-final" id="sp-final-${k}">${final ? final[k] : '—'}</span>`;
   }).join('');
   return `<div class="me-col sp-col">
@@ -146,9 +151,11 @@ export function monEditorHTML(mon: PokemonSet, issues: readonly MonIssue[] = [])
   </section>`;
 }
 
+/** Suggestions for a field; species and items only those the open team's regulation allows. */
 function optionsFor(dex: Dex, mon: PokemonSet, field: EditField, query: string): ComboOption[] {
-  if (field === 'species') return search(dex.species, query, (s) => s.name).map((s) => ({ value: s.name, sub: s.types.join(' / ') }));
-  if (field === 'item') return search(dex.items, query, (i) => i.name).map((i) => ({ value: i.name, sub: i.megaStone ? 'Mega Stone' : i.berry ? 'Berry' : '' }));
+  const regulation = regulationOf(store.team?.regulation ?? '');
+  if (field === 'species') return search(dex.species.filter((s) => speciesAllowed(regulation, s.name)), query, (s) => s.name).map((s) => ({ value: s.name, sub: s.types.join(' / ') }));
+  if (field === 'item') return search(dex.items.filter((i) => itemAllowed(regulation, i.name)), query, (i) => i.name).map((i) => ({ value: i.name, sub: i.megaStone ? 'Mega Stone' : i.berry ? 'Berry' : '' }));
   if (field === 'nature') return search(dex.natures, query, (n) => n, 25).map((n) => ({ value: n, sub: natureText(n) }));
   if (field === 'ability') {
     // The species' own abilities first; the data doesn't list every one, so all others follow.

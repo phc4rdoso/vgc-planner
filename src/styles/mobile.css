@@ -102,6 +102,11 @@
   .sp-step { width: 44px; height: 38px; }
   .sp-num { font-size: 16px; }
   .section-head .hint { display: none; }
+  /* The team's heading: Undo and Edit as text beside it, and the regulation (a long name) on its own line below. */
+  .section-head { gap: 6px; flex-wrap: wrap; }
+  .section-head .reg-pick { order: 1; flex: 1 0 100%; height: 36px; border-radius: 10px; }
+  .section-head .spacer { display: none; }
+  .section-head h3 { margin-right: auto; }
 
   /* Cards can't be dragged on a touch screen: up/down arrows on each card move it instead. */
   .mon-card { padding-right: 60px; min-height: 148px; }

@@ -65,3 +65,12 @@ export function calcStats(base: StatTable, sp: StatTable, nature: string): StatT
   }
   return out;
 }
+
+/**
+ * The Stat Point values (1 to `max`) where the raised stat of `nature` gains 2 instead of 1: its 10% rounds down, so
+ * it only grows each time the stat before the nature reaches a multiple of 10. Empty for every other stat.
+ */
+export function natureBumps(base: StatTable, nature: string, key: StatKey, max: number): number[] {
+  if (NATURES[nature]?.[0] !== key) return [];
+  return Array.from({ length: max }, (_, i) => i + 1).filter((sp) => (base[key] + sp + 20) % 10 === 0);
+}

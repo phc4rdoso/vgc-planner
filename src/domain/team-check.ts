@@ -1,8 +1,11 @@
 /**
  * Team checks that need the dex: swapping a Pokémon for another, and the problems shown on each team member's card
- * (unknown names, missing moves, a Mega without its stone, a species twice). They never block anything.
+ * (unknown names, missing moves, a Mega without its stone, a species twice, a Pokémon or item the team's regulation
+ * doesn't allow yet). They never block anything.
  */
 import type { Dex } from './dex.ts';
+import type { Regulation } from './regulation.ts';
+import { illegalIn } from './regulation.ts';
 import { baseSpecies, isMega } from './showdown.ts';
 import { toID } from './strings.ts';
 import type { PokemonSet } from './types.ts';
@@ -40,13 +43,17 @@ export interface MonIssue {
   text: string;
 }
 
-/** Problems with each team member, by position. Unknown-name checks need the dex and are skipped without it. */
-export function teamIssues(mons: readonly PokemonSet[], dex: Dex | null): MonIssue[][] {
+/**
+ * Problems with each team member, by position: unknown names (they need the dex and are skipped without it), and
+ * with a regulation, the Pokémon and items it doesn't allow yet.
+ */
+export function teamIssues(mons: readonly PokemonSet[], dex: Dex | null, regulation?: Regulation): MonIssue[][] {
   const speciesCount = new Map<string, number>();
   for (const m of mons) speciesCount.set(toID(m.species), (speciesCount.get(toID(m.species)) ?? 0) + 1);
   return mons.map((m) => {
     const out: MonIssue[] = [];
     if (dex && !dex.findSpecies(m.species)) out.push({ field: 'species', text: `Unknown Pokémon “${m.species}”` });
+    if (regulation) out.push(...illegalIn(regulation, m));
     if (dex && m.item && !dex.findItem(m.item)) out.push({ field: 'item', text: `Unknown item “${m.item}”` });
     if (dex && m.ability && !dex.hasAbility(m.ability)) out.push({ field: 'ability', text: `Unknown ability “${m.ability}”` });
     const unknownMoves = dex ? m.moves.filter((mv) => !dex.findMove(mv)) : [];
